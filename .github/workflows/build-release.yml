@@ -1,0 +1,100 @@
+name: CutVault Cross-Platform CI & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test-backend:
+    name: Backend Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-14, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python test dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Check renderer JS syntax
+        run: |
+          node --check desktop/main.js
+          node --check desktop/preload.js
+          node --check desktop/renderer/app.js
+      - name: Run CutVault cross-platform pytest suite
+        working-directory: backend
+        run: pytest -v
+
+  build-desktop:
+    name: Build Desktop (${{ matrix.target_name }})
+    needs: test-backend
+    runs-on: ${{ matrix.os }}
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v') || github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            target_name: macOS-arm64
+            pack_cmd: npm run pack:mac
+          - os: windows-latest
+            target_name: Windows-x64
+            pack_cmd: npm run pack:win
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Python build dependencies
+        run: python -m pip install -r backend/requirements-dev.txt
+      - name: Bundle Python local engine (PyInstaller + FFmpeg + Node)
+        run: python scripts/build_backend.py
+      - name: Install Electron dependencies
+        working-directory: desktop
+        run: npm install
+      - name: Package Electron desktop application
+        working-directory: desktop
+        run: ${{ matrix.pack_cmd }}
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: CutVault-${{ matrix.target_name }}
+          path: |
+            release/*.dmg
+            release/*.zip
+            release/*.exe
+            !release/*blockmap*
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: build-desktop
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist-artifacts
+          merge-multiple: true
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist-artifacts/*
+          generate_release_notes: true

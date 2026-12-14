@@ -1,0 +1,499 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>剪辑武器库 · CutVault</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Unified Carbon-Black Sidebar -->
+    <aside class="sidebar">
+      <div class="drag-region"></div>
+      <div class="brand">
+        <div class="brand-mark">CV</div>
+        <div>
+          <div class="brand-title">剪辑武器库</div>
+          <div class="brand-sub">CUTVAULT · ARMORY</div>
+        </div>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label">剪辑维护</div>
+        <button class="nav-item selected" data-tab="cache" type="button">
+          <span class="nav-icon">⛁</span>
+          <span class="nav-label">缓存清理</span>
+          <span class="nav-key">⌘1</span>
+        </button>
+        <button class="nav-item" data-tab="sounds" type="button">
+          <span class="nav-icon">≋</span>
+          <span class="nav-label">中文音效</span>
+          <span class="nav-key">⌘2</span>
+        </button>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-label">素材猎手</div>
+        <button class="nav-item" data-tab="download" type="button">
+          <span class="nav-icon">↓</span>
+          <span class="nav-label">视频下载</span>
+          <span class="nav-badge red" id="nav-dl-badge" hidden>0</span>
+        </button>
+        <button class="nav-item" data-tab="convert" type="button">
+          <span class="nav-icon">♫</span>
+          <span class="nav-label">NCM 转 MP3</span>
+          <span class="nav-badge yellow" id="nav-ncm-badge">BGM</span>
+        </button>
+        <button class="nav-item" data-tab="bgm" type="button">
+          <span class="nav-icon">✦</span>
+          <span class="nav-label">BGM 整理台</span>
+          <span class="nav-badge yellow">TAG</span>
+        </button>
+        <button class="nav-item" data-tab="history" type="button">
+          <span class="nav-icon">↺</span>
+          <span class="nav-label">文件历史</span>
+          <span class="nav-key">⌘6</span>
+        </button>
+      </div>
+
+      <div class="sidebar-bottom">
+        <button class="nav-item" data-tab="settings" type="button">
+          <span class="nav-icon">⚙</span>
+          <span class="nav-label">偏好与 Eagle</span>
+          <span class="nav-key">⌘,</span>
+        </button>
+
+        <div class="telemetry-card">
+          <div class="telemetry-row">
+            <span class="dot lime" id="side-engine-dot"></span>
+            <span id="side-engine-text">本地引擎在线</span>
+          </div>
+          <div class="telemetry-row">
+            <span class="dot offline" id="side-eagle-dot"></span>
+            <span id="side-eagle-text">检测 Eagle…</span>
+          </div>
+          <div class="telemetry-meta" id="side-platform-meta">CUTVAULT V2.0</div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Workspace Column -->
+    <div class="workspace-col">
+      <div class="drag-strip"></div>
+
+      <!-- 1. CACHE CLEANER -->
+      <section class="tab-view" id="view-cache">
+        <div class="hero-card highlight-card">
+          <div>
+            <div class="eyebrow">CROSS-PLATFORM NLE CACHE TELEMETRY</div>
+            <div class="cache-total-row">
+              <span class="cache-total-num" id="cache-total-bytes">—</span>
+              <span class="muted">可安全清理缓存合计（支持 FCP · Premiere Pro · 剪映专业版）</span>
+            </div>
+          </div>
+          <div class="btn-group">
+            <button id="cache-add-root" class="ghost small" type="button">+ 添加工程位置</button>
+            <button id="cache-history-btn" class="ghost small" type="button">清理记录</button>
+            <button id="cache-scan-btn" class="primary" type="button">↻ 扫描工程与缓存</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <div id="cache-editor-pills" class="pill-group">
+            <button class="filter-pill selected" data-editor="all" type="button">全部软件</button>
+            <button class="filter-pill" data-editor="fcp" type="button">Final Cut Pro</button>
+            <button class="filter-pill" data-editor="premiere" type="button">Premiere Pro</button>
+            <button class="filter-pill" data-editor="jianying" type="button">剪映专业版</button>
+          </div>
+          <div id="cache-lock-notice" class="lock-banner" hidden></div>
+        </div>
+
+        <div id="cache-list" class="scroll-panel"></div>
+      </section>
+
+      <!-- 2. SOUND FX LIBRARY (3-PANE WITH FOLDER TREE) -->
+      <section class="tab-view" id="view-sounds" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">SOUND ARSENAL</div>
+            <h1>找到声音，直接开剪。</h1>
+            <p class="subtitle">保留完整原始文件夹层级 + 智能中文类别 · 拼音搜索 · 空格试听 · 直接拖入剪辑软件时间线</p>
+          </div>
+          <div class="btn-group">
+            <button id="sound-toggle-tree" class="ghost small" type="button">目录层级</button>
+            <button id="sound-add-apple" class="ghost small" type="button" hidden>内置音效</button>
+            <button id="sound-add-folder" class="primary small" type="button">+ 添加音效文件夹</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <input id="sound-search" class="search-input wide" type="search" placeholder="搜索名称、文件夹、标签或拼音，例如：clicks / 敲门 / whoosh">
+          <select id="sound-category-select" aria-label="音效类别"></select>
+          <select id="sound-source-select" aria-label="音效来源"></select>
+          <div id="sound-filter-seg" class="segmented">
+            <button data-filter="全部音效" class="selected" type="button">全部</button>
+            <button data-filter="我的收藏" type="button">收藏</button>
+            <button data-filter="最近试听" type="button">最近</button>
+          </div>
+          <select id="sound-sort-select" aria-label="排序">
+            <option value="名称">按名称</option>
+            <option value="时长由短到长">时长由短到长</option>
+            <option value="时长由长到短">时长由长到短</option>
+            <option value="文件大小">文件大小</option>
+          </select>
+        </div>
+
+        <div class="subbar-row">
+          <span class="chip lime" id="sound-count-label">0 条音效</span>
+          <button id="sound-reset-btn" class="link-btn" type="button">重置筛选</button>
+          <label class="check-label"><input id="sound-auto-preview" type="checkbox"> 选中即试听</label>
+          <button id="sound-sources-btn" class="link-btn" type="button">管理来源</button>
+          <button id="sound-reindex-btn" class="link-btn" type="button">重新索引</button>
+        </div>
+
+        <div class="sounds-grid" id="sounds-grid">
+          <div class="folder-pane" id="sound-folder-pane">
+            <div class="pane-header">
+              <span>📁 文件夹层级</span>
+              <button id="sound-expand-toggle" class="link-btn" type="button">收起</button>
+            </div>
+            <div class="folder-tree-scroll" id="sound-folder-tree"></div>
+          </div>
+
+          <div class="sound-list-pane">
+            <div class="breadcrumb-bar" id="sound-breadcrumb" hidden>
+              <div class="breadcrumb-items" id="sound-breadcrumb-items"></div>
+              <label class="check-label"><input id="sound-include-sub" type="checkbox" checked> 含子目录</label>
+              <button id="sound-clear-folder" class="link-btn" type="button">✕</button>
+            </div>
+            <div class="sound-list-scroll" id="sound-list"></div>
+          </div>
+
+          <div class="sound-detail-pane" id="sound-detail-pane"></div>
+        </div>
+
+        <div class="transport-bar" id="sound-transport">
+          <div class="btn-group">
+            <button id="tr-prev" class="ghost small" type="button">⏮</button>
+            <button id="tr-play" class="primary small" type="button">▶</button>
+            <button id="tr-next" class="ghost small" type="button">⏭</button>
+          </div>
+          <div class="tr-info">
+            <div class="tr-title" id="tr-title">选择音效开始试听</div>
+            <div class="tr-sub">直接按住左侧音效行即可拖进 Final Cut / Premiere / 剪映</div>
+          </div>
+          <span class="mono-time" id="tr-cur">00:00</span>
+          <input id="tr-seek" class="range-slider" type="range" min="0" max="100" value="0" step="0.1">
+          <span class="mono-time" id="tr-dur">00:00</span>
+          <label class="check-label"><input id="tr-loop" type="checkbox"> 循环</label>
+          <input id="tr-vol" class="vol-slider" type="range" min="0" max="1" value="0.55" step="0.02" title="试听音量">
+        </div>
+      </section>
+
+      <!-- 3. VIDEO DOWNLOADER (WITH PLATFORM GROUPING & POPUP QUEUE) -->
+      <section class="tab-view" id="view-download" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">MEDIA ACQUISITION</div>
+            <h1>把链接，变成素材。</h1>
+            <p class="subtitle">支持 YouTube · 抖音 · 小红书 · TikTok · Instagram · Bilibili · X · Facebook · 按平台分组管理</p>
+          </div>
+          <div class="btn-group">
+            <button id="open-queue-btn" class="pill-queue" type="button">
+              <span class="dot lime" id="queue-dot"></span>
+              <span>下载队列</span>
+              <span class="queue-badge" id="queue-count-badge">0</span>
+            </button>
+          </div>
+        </div>
+
+        <div class="glass-panel">
+          <div class="panel-head">
+            <div class="heading-left"><span class="accent-bar red"></span><h2>添加视频链接</h2></div>
+            <span class="chip">一次最多 50 条</span>
+          </div>
+          <textarea id="dl-share-input" placeholder="粘贴包含网址的分享文案，例如 https://v.douyin.com/… 或 YouTube / 小红书 / Bilibili 链接；多个链接请换行输入…"></textarea>
+          <div class="panel-foot">
+            <span class="muted small">YouTube · 抖音 · 小红书 · TikTok · Instagram · Bilibili · X · Facebook · 商品视频</span>
+            <div class="btn-group">
+              <button id="dl-paste-btn" class="ghost" type="button">粘贴并解析</button>
+              <button id="dl-parse-btn" class="primary" type="button">解析链接 ↗</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="filter-bar">
+          <div class="filter-row">
+            <div id="dl-platform-pills" class="pill-group"></div>
+            <div class="btn-group">
+              <div id="dl-kind-seg" class="segmented">
+                <button data-kind="all" class="selected" type="button">全部</button>
+                <button data-kind="download" type="button">仅已下载</button>
+                <button data-kind="inspect" type="button">仅解析</button>
+              </div>
+              <button id="dl-group-toggle" class="ghost small active-toggle" type="button">按平台分组</button>
+              <button id="dl-all-btn" class="ghost small" type="button">下载全部已解析</button>
+              <input id="dl-search" class="search-input" type="search" placeholder="搜索标题、作者或链接…">
+            </div>
+          </div>
+        </div>
+
+        <div id="dl-jobs-list" class="scroll-panel"></div>
+      </section>
+
+      <!-- 4. NCM TO MP3 -->
+      <section class="tab-view" id="view-convert" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">BGM PIPELINE · EAGLE SYNC</div>
+            <h1>NCM 转 MP3 · 音乐弹药库。</h1>
+            <p class="subtitle">无损提取或 320 kbps 高音质转码，支持列表快捷试听并自动入库正版 Eagle 统一 BGM 文件夹</p>
+          </div>
+        </div>
+
+        <div class="glass-panel">
+          <div class="eagle-bar">
+            <div class="heading-left">
+              <span class="eagle-badge">EAGLE BGM</span>
+              <span id="ncm-eagle-status">正在检测 Eagle 配置…</span>
+            </div>
+            <div class="btn-group">
+              <button id="ncm-launch-eagle" class="ghost small" type="button" hidden>启动 Eagle</button>
+              <button id="ncm-open-settings" class="ghost small" type="button">配置文件夹与标签</button>
+            </div>
+          </div>
+
+          <div class="toolbar-row">
+            <button id="ncm-choose-btn" class="ghost" type="button">选择 NCM 文件…</button>
+            <span class="muted small">支持多选或直接粘贴文件路径（每行一个）</span>
+          </div>
+          <textarea id="ncm-paths-input" placeholder="点击上方“选择 NCM 文件…”或粘贴绝对路径，每行一个…"></textarea>
+          <div class="panel-foot">
+            <div class="btn-group">
+              <label class="muted small" for="ncm-quality-select">MP3 音质</label>
+              <select id="ncm-quality-select">
+                <option value="auto">自动 · 原 MP3 无损提取，FLAC 转 320 kbps</option>
+                <option value="320">320 kbps · 高品质 BGM</option>
+                <option value="192">192 kbps · 轻量化体积</option>
+              </select>
+            </div>
+            <button id="ncm-start-btn" class="primary" type="button">开始转换 ♫</button>
+          </div>
+          <div class="muted small path-line" id="ncm-dir-hint"></div>
+        </div>
+
+        <div id="ncm-jobs-list" class="scroll-panel"></div>
+      </section>
+
+      <!-- 5. BGM ORGANIZER (PREMIUMBEAT -> EAGLE) -->
+      <section class="tab-view" id="view-bgm" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">BGM ORGANIZER · PREMIUMBEAT → EAGLE</div>
+            <h1>BGM 智能打标整理台。</h1>
+            <p class="subtitle">拖入散落文件夹、音频或 ZIP 压缩包，自动读取 PremiumBeat ID3 情绪/曲风/BPM/版本并统一入库 Eagle</p>
+          </div>
+          <div class="btn-group">
+            <button id="bgm-add-btn" class="ghost small" type="button">+ 选择文件夹 / ZIP / 音频</button>
+            <button id="bgm-import-all-btn" class="primary small" type="button" disabled>✦ 批量入库 Eagle (0)</button>
+          </div>
+        </div>
+
+        <div class="toolbar-row">
+          <input id="bgm-search" class="search-input wide" type="search" placeholder="搜索曲名、作者、BPM、情绪或曲风标签…">
+          <select id="bgm-role-filter" aria-label="版本过滤">
+            <option value="全部">全部版本</option>
+            <option value="完整版">完整版</option>
+            <option value="短版">短版</option>
+            <option value="循环段">循环段</option>
+            <option value="分轨">分轨</option>
+          </select>
+          <select id="bgm-style-select" aria-label="标签风格">
+            <option value="中文简洁">中文简洁</option>
+            <option value="中英双语">中英双语</option>
+            <option value="英文原词">英文原词</option>
+          </select>
+          <label class="check-label"><input id="bgm-hide-stems" type="checkbox" checked> 隐藏分轨</label>
+          <label class="check-label accent-yellow"><input id="bgm-chorus-start" type="checkbox" checked> 跳至高潮试听(30%)</label>
+          <button id="bgm-select-unimported" class="link-btn" type="button">仅选未入库</button>
+          <button id="bgm-clear-btn" class="link-btn" type="button">清空</button>
+        </div>
+
+        <div class="bgm-drop-area" id="bgm-drop-area">
+          <div class="bgm-empty" id="bgm-empty-state">
+            <div class="empty-icon">✦</div>
+            <strong>拖入散落的 PremiumBeat 文件夹、音频文件或 ZIP 压缩包</strong>
+            <p>自动解析 ID3 内嵌 Mood / Genre / BPM / 15s-30s-60s-Full 版本，试听补标后一键送入你指定的唯一 Eagle BGM 文件夹。</p>
+            <div class="btn-group center-btns">
+              <button id="bgm-empty-add" class="primary" type="button">选择文件夹 / ZIP / 音频…</button>
+              <button id="bgm-empty-settings" class="ghost" type="button">配置 Eagle 目标文件夹</button>
+            </div>
+          </div>
+
+          <div class="bgm-split" id="bgm-split" hidden>
+            <div class="bgm-list-pane" id="bgm-track-list"></div>
+            <div class="bgm-inspector-pane" id="bgm-inspector"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- 6. FILE HISTORY -->
+      <section class="tab-view" id="view-history" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">ARCHIVE VAULT</div>
+            <h1>已完成素材历史。</h1>
+            <p class="subtitle">按来源平台汇总所有已下载视频与已转换 BGM，随时试听、复制或补发至 Eagle</p>
+          </div>
+        </div>
+        <div class="filter-bar">
+          <div class="filter-row">
+            <div id="hist-platform-pills" class="pill-group"></div>
+            <div class="btn-group">
+              <button id="hist-group-toggle" class="ghost small active-toggle" type="button">按平台分组</button>
+              <input id="hist-search" class="search-input" type="search" placeholder="搜索历史文件…">
+            </div>
+          </div>
+        </div>
+        <div id="hist-jobs-list" class="scroll-panel"></div>
+      </section>
+
+      <!-- 7. SETTINGS & EAGLE -->
+      <section class="tab-view" id="view-settings" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">SYSTEM &amp; EAGLE 4.0 INTEGRATION</div>
+            <h1>偏好设置与正版 Eagle 直连。</h1>
+            <p class="subtitle">配置统一的 Eagle BGM / 视频目标文件夹、自动入库规则与下载保存目录（macOS 与 Windows 双端同步）</p>
+          </div>
+        </div>
+
+        <div class="scroll-panel settings-stack">
+          <div class="glass-panel highlight-card">
+            <div class="panel-head">
+              <div class="heading-left">
+                <span class="dot offline" id="set-eagle-dot"></span>
+                <h2 id="set-eagle-title">正版 Eagle 4.0 本地素材库</h2>
+              </div>
+              <div class="btn-group">
+                <button id="set-eagle-launch" class="primary small" type="button" hidden>启动 Eagle</button>
+                <button id="set-eagle-refresh" class="ghost small" type="button">↻ 刷新连接与目录</button>
+              </div>
+            </div>
+            <p class="muted small" id="set-eagle-desc">正在检测 localhost:41595…</p>
+
+            <div class="settings-grid">
+              <div class="settings-box">
+                <div class="panel-head">
+                  <h3>♫ BGM 统一入库规则（NCM + BGM 整理台）</h3>
+                  <label class="check-label"><input id="set-auto-ncm" type="checkbox"> NCM 转完自动入库</label>
+                </div>
+                <div class="field-row">
+                  <label>统一目标夹</label>
+                  <select id="set-bgm-folder"></select>
+                  <button id="set-create-bgm-folder" class="ghost small" type="button">+ 新建 BGM 夹</button>
+                </div>
+                <div class="field-row">
+                  <label>默认标签</label>
+                  <input id="set-bgm-tags" class="text-input" type="text" placeholder="BGM, NCM">
+                </div>
+              </div>
+
+              <div class="settings-box">
+                <div class="panel-head">
+                  <h3>▷ 视频参考素材入库规则</h3>
+                  <label class="check-label"><input id="set-auto-video" type="checkbox"> 下载完自动入库</label>
+                </div>
+                <div class="field-row">
+                  <label>目标文件夹</label>
+                  <select id="set-video-folder"></select>
+                  <button id="set-create-video-folder" class="ghost small" type="button">+ 新建视频夹</button>
+                </div>
+                <div class="field-row">
+                  <label>默认标签</label>
+                  <input id="set-video-tags" class="text-input" type="text" placeholder="视频素材, 参考">
+                </div>
+              </div>
+            </div>
+
+            <div class="field-row token-row">
+              <label>Eagle Token</label>
+              <input id="set-eagle-token" class="text-input" type="password" placeholder="本机默认留空；若 Eagle 开启访问令牌可填于此">
+              <button id="set-save-eagle" class="primary small" type="button">保存 Eagle 配置</button>
+            </div>
+          </div>
+
+          <div class="glass-panel">
+            <div class="panel-head">
+              <h2>本地下载保存位置与引擎会话</h2>
+              <span class="muted small" id="set-engine-ver"></span>
+            </div>
+            <div class="field-row">
+              <label>保存目录</label>
+              <input id="set-dl-dir" class="text-input" type="text">
+              <button id="set-choose-dir" class="ghost small" type="button">浏览…</button>
+              <button id="set-save-dir" class="primary small" type="button">保存目录</button>
+            </div>
+            <p class="muted small" id="set-disk-info"></p>
+            <div class="panel-foot">
+              <span class="muted small" id="set-sessions-info">当前无临时平台会话</span>
+              <button id="set-clear-sessions" class="ghost small danger-text" type="button">清除本次会话 Cookie</button>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Global Bottom Status Bar (with Mini BGM Preview Player) -->
+      <footer class="status-bar">
+        <div id="mini-player" class="mini-player" hidden>
+          <span class="mini-tag">♫ 试听中</span>
+          <span id="mini-title" class="mini-title"></span>
+          <span id="mini-time" class="mono-time">00:00 / 00:00</span>
+          <button id="mini-toggle" class="link-btn" type="button">⏸</button>
+          <button id="mini-stop" class="link-btn" type="button">✕</button>
+        </div>
+        <div id="status-message" class="status-msg">CutVault V2.0 · 跨平台碳黑渐变红工作站已就绪</div>
+        <div class="status-ver">CUTVAULT 2.0 · CROSS-PLATFORM</div>
+      </footer>
+    </div>
+  </div>
+
+  <!-- Dedicated Video Download Queue Modal -->
+  <div id="queue-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog large" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <div>
+          <div class="eyebrow">VIDEO DOWNLOAD QUEUE</div>
+          <h2>视频下载队列</h2>
+        </div>
+        <div class="btn-group">
+          <div id="queue-tab-seg" class="segmented">
+            <button data-qtab="active" class="selected" type="button">进行中 / 排队</button>
+            <button data-qtab="all" type="button">全部下载记录</button>
+          </div>
+          <button id="close-queue-btn" class="ghost small" type="button">✕ 关闭</button>
+        </div>
+      </div>
+      <div class="modal-sub" id="queue-summary">正在读取下载队列…</div>
+      <div class="modal-body" id="queue-body"></div>
+    </div>
+  </div>
+
+  <!-- Generic Confirm / History / Edit Modal -->
+  <div id="generic-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h2 id="generic-modal-title">提示</h2>
+        <button id="generic-modal-close" class="ghost small" type="button">✕</button>
+      </div>
+      <div class="modal-body" id="generic-modal-body"></div>
+      <div class="modal-foot" id="generic-modal-foot"></div>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container"></div>
+  <audio id="global-audio" preload="auto"></audio>
+  <script src="/static/app.js"></script>
+</body>
+</html>
