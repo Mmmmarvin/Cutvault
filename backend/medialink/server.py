@@ -58,6 +58,10 @@ def create_app(data_dir, token, command=None):
     async def lifespan(app):
         yield
         manager.close()
+        try:
+            store.db.close()
+        except Exception:
+            pass
 
     app = FastAPI(title='MediaLink Lab', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
     app.state.store, app.state.manager = store, manager
