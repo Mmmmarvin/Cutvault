@@ -138,6 +138,9 @@ class Manager:
                 cmd += ['--selection', json.dumps(selection)]
             if session or media or cached_info:
                 cmd.append('--session-stdin')
+            worker_env = os.environ.copy()
+            worker_env['PYTHONUTF8'] = '1'
+            worker_env['PYTHONIOENCODING'] = 'utf-8'
             popen_kwargs = dict(
                 stdin=subprocess.PIPE if (session or media or cached_info) else subprocess.DEVNULL,
                 stdout=subprocess.PIPE,
@@ -145,6 +148,7 @@ class Manager:
                 text=True,
                 encoding='utf-8',
                 errors='replace',
+                env=worker_env,
             )
             if os.name == 'nt':
                 popen_kwargs['creationflags'] = getattr(subprocess, 'CREATE_NEW_PROCESS_GROUP', 0) | getattr(subprocess, 'CREATE_NO_WINDOW', 0)

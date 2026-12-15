@@ -203,8 +203,9 @@ def convert(raw, directory, quality='auto', expected=None):
         if mode != 'copy':
             command += ['-b:a', ('320' if quality == 'auto' else quality) + 'k']
         command += ['-id3v2_version', '3', '-f', 'mp3', 'pipe:1']
+        popen_extra = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
         with partial.open('xb') as target:
-            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=target, stderr=subprocess.PIPE)
+            process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=target, stderr=subprocess.PIPE, **popen_extra)
             reader = threading.Thread(target=collect_stderr, args=(process.stderr, messages), daemon=True)
             reader.start()
             transferred = 0
@@ -233,8 +234,9 @@ def convert(raw, directory, quality='auto', expected=None):
     names = apply_tags(partial, metadata, cover)
     emit('progress', phase='verifying')
     # Decode the entire generated MP3 before declaring success.
+    verify_extra = {'creationflags': getattr(subprocess, 'CREATE_NO_WINDOW', 0)} if os.name == 'nt' else {}
     verify = subprocess.Popen([ffmpeg, '-v', 'error', '-xerror', '-nostdin', '-i', str(partial),
-                               '-map', '0:a:0', '-f', 'null', '-'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
+                               '-map', '0:a:0', '-f', 'null', '-'], stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, **verify_extra)
     messages.clear()
     reader = threading.Thread(target=collect_stderr, args=(verify.stderr, messages), daemon=True)
     reader.start()

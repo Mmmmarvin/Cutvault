@@ -7,6 +7,17 @@ if (location.hash) history.replaceState(null, '', location.pathname);
 const bridge = window.cutvaultBridge || null;
 const $ = id => document.getElementById(id);
 
+function applyWindowsPlatformUI() {
+  document.body.classList.add('is-windows');
+  for (const k of document.querySelectorAll('.nav-key')) {
+    k.textContent = (k.textContent || '').replace('⌘', 'Ctrl+');
+  }
+}
+
+if (bridge?.platform === 'win32') {
+  applyWindowsPlatformUI();
+}
+
 const state = {
   tab: 'cache',
   platform: 'macos',
@@ -1872,11 +1883,16 @@ async function bootstrap() {
   try {
     const boot = await api('cutvault/bootstrap');
     state.platform = boot.platform || 'macos';
+    if (state.platform === 'windows' || bridge?.platform === 'win32') {
+      applyWindowsPlatformUI();
+    }
     state.prefs = boot.prefs || {};
     state.eagle = boot.eagle || state.eagle;
     state.appleSoundRoot = boot.appleSoundRoot || null;
     $('sound-add-apple').hidden = !state.appleSoundRoot;
     $('side-platform-meta').textContent = `CUTVAULT ${boot.version} · ${state.platform.toUpperCase()}`;
+    const verEl = document.querySelector('.status-ver');
+    if (verEl) verEl.textContent = `CUTVAULT ${boot.version} · CROSS-PLATFORM`;
     $('bgm-style-select').value = state.prefs.bgmTagStyle || '中文简洁';
     $('tr-vol').value = String(state.prefs.previewVolume ?? 0.55);
     audioEl.volume = Number($('tr-vol').value);

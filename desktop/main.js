@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, session, shell } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeTheme, screen, session, shell } = require('electron');
 const { spawn } = require('child_process');
 const crypto = require('crypto');
 const fs = require('fs');
@@ -97,7 +97,9 @@ function startBackend() {
       ...process.env,
       CUTVAULT_TOKEN: backendToken,
       MEDIALINK_TOKEN: backendToken,
-      PYTHONUNBUFFERED: '1'
+      PYTHONUNBUFFERED: '1',
+      PYTHONUTF8: '1',
+      PYTHONIOENCODING: 'utf-8'
     };
 
     let stderrBuf = '';
@@ -196,17 +198,21 @@ function postBackendJSON(apiPath, payload) {
 
 function createMainWindow() {
   const isMac = process.platform === 'darwin';
+  const workArea = screen.getPrimaryDisplay()?.workAreaSize || { width: 1440, height: 900 };
+  const winWidth = Math.min(1320, Math.max(960, workArea.width - 40));
+  const winHeight = Math.min(860, Math.max(600, workArea.height - 40));
   const win = new BrowserWindow({
-    width: 1320,
-    height: 860,
-    minWidth: 1080,
-    minHeight: 700,
+    width: winWidth,
+    height: winHeight,
+    minWidth: 960,
+    minHeight: 600,
     title: '剪辑武器库 · CutVault',
     backgroundColor: '#09090b',
     icon: path.join(__dirname, 'assets', isMac ? 'icon.png' : 'icon.ico'),
+    autoHideMenuBar: !isMac,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     titleBarOverlay: isMac ? false : {
-      color: '#0f0f11',
+      color: '#09090b',
       symbolColor: '#f6f6f8',
       height: 36
     },

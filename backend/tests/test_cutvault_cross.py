@@ -180,7 +180,7 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.0.2"
+        assert data["version"] == "2.0.3"
         assert data["prefs"]["onboardingWelcomeSeen"] is False
         assert data["prefs"]["onboardingSeenTabs"] == []
 
@@ -201,3 +201,24 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         scan = client.post("/api/cache/scan", headers=headers, json={"extra_roots": [str(tmp_path)], "include_defaults": False})
         assert scan.status_code == 200
         assert scan.json()["totalCacheBytes"] == 0
+
+
+def test_worker_emit_safe_under_gbk_stdout(monkeypatch):
+    """Regression test for Windows cp936/GBK stdout crashing on Korean/Japanese/Emoji video titles."""
+    import json
+    import sys
+    from medialink import worker
+
+    raw = io.BytesIO()
+    gbk_stdout = io.TextIOWrapper(raw, encoding="gbk", errors="strict")
+    monkeypatch.setattr(sys, "stdout", gbk_stdout)
+
+    korean_title = "테스트 에피소드 \uc5d0 · 日本語タイトル · 🎬🔥"
+    worker.emit("result", metadata={"title": korean_title, "author": "한국 채널"}, files=[])
+    gbk_stdout.flush()
+
+    line = raw.getvalue().decode("gbk").strip()
+    parsed = json.loads(line)
+    assert parsed["event"] == "result"
+    assert parsed["metadata"]["title"] == korean_title
+    assert parsed["metadata"]["author"] == "한국 채널"

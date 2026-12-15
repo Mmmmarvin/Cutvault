@@ -64,6 +64,13 @@ def _watch_parent_process(parent_pid: int) -> None:
 
 
 def main() -> None:
+    # Enforce UTF-8 stdio on Windows so non-GBK characters (Korean/Japanese/Emoji) never crash.
+    for stream in (sys.stdin, sys.stdout, sys.stderr):
+        try:
+            if stream and hasattr(stream, "reconfigure"):
+                stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     parser = argparse.ArgumentParser(description="CutVault Unified Local Engine")
     # Worker passthrough flags (used by MediaLink Manager subprocesses)
     parser.add_argument("--worker", choices=["inspect", "download", "convert"])

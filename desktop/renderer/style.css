@@ -27,7 +27,8 @@
 html, body {
   margin: 0;
   padding: 0;
-  height: 100vh;
+  height: 100%;
+  width: 100%;
   overflow: hidden;
   background: var(--bg-canvas);
   color: var(--ink);
@@ -44,8 +45,8 @@ input, textarea, .selectable { user-select: text; }
 
 .app-shell {
   display: flex;
-  height: 100vh;
-  width: 100vw;
+  height: 100%;
+  width: 100%;
   overflow: hidden;
 }
 
@@ -67,9 +68,21 @@ input, textarea, .selectable { user-select: text; }
 }
 
 .drag-strip {
-  height: 14px;
+  height: 16px;
   -webkit-app-region: drag;
   flex-shrink: 0;
+}
+
+body.is-windows .drag-strip {
+  height: 40px;
+}
+
+body.is-windows .drag-region {
+  height: 18px;
+}
+
+body.is-windows .toast-container {
+  top: 48px;
 }
 
 .brand {
@@ -181,7 +194,7 @@ input, textarea, .selectable { user-select: text; }
   min-width: 0;
   display: flex;
   flex-direction: column;
-  height: 100vh;
+  height: 100%;
   background: var(--bg-canvas);
 }
 
@@ -780,8 +793,8 @@ progress.neon-progress::-webkit-progress-value { background: linear-gradient(90d
 
 /* Status Bar & Mini Player */
 .status-bar {
-  height: 36px;
-  padding: 0 18px;
+  min-height: 38px;
+  padding: 0 18px 2px;
   border-top: 1px solid var(--line);
   background: var(--bg-sidebar);
   display: flex;
@@ -789,6 +802,7 @@ progress.neon-progress::-webkit-progress-value { background: linear-gradient(90d
   justify-content: space-between;
   gap: 12px;
   font-size: 11px;
+  line-height: 1.4;
   color: var(--ink-muted);
   flex-shrink: 0;
 }

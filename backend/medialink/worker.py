@@ -7,7 +7,8 @@ from pathlib import Path
 
 
 def emit(event, **values):
-    print(json.dumps({'event': event, **values}, ensure_ascii=False), flush=True)
+    # Use ensure_ascii=True so Windows GBK/cp936 stdout pipes never fail on Korean/Japanese/Emoji titles.
+    print(json.dumps({'event': event, **values}, ensure_ascii=True), flush=True)
 
 
 class Logger:
