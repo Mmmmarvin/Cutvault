@@ -67,6 +67,64 @@ const JOB_LABELS = { queued: '等待中', running: '进行中', cancelling: '正
 const BGM_SCENE_PRESETS = ['科技产品', '品牌TVC', '运动燃向', '赛事高光', 'Vlog日常', '开场Hook', '转场衔接', '片尾Outro', '访谈垫乐', '商业广告'];
 const BGM_VIBE_PRESETS = ['高级质感', '赛博霓虹', '热血史诗', '潮流时尚', '轻松愉悦', '紧张悬疑', '温暖治愈', '复古胶片'];
 
+const TAB_GUIDES = {
+  cache: {
+    title: '缓存清理 · 安全释放三大剪辑软件大缓存',
+    steps: [
+      '点击右上角「↻ 扫描工程与缓存」，自动发现 Final Cut Pro、Premiere Pro 与剪映专业版可清理缓存（也可手动添加外置盘工程目录）。',
+      '若提示对应剪辑软件正在运行，请先完全退出剪辑软件以解除保护锁。',
+      '点击「删除缓存…」建议优先选择「移入系统废纸篓」，仅清理渲染/预览缓存，绝不触碰原片素材与工程文件。'
+    ]
+  },
+  sounds: {
+    title: '中文音效 · 保留原文件夹层级，秒搜直拖进时间线',
+    steps: [
+      '点右上角「+ 添加音效文件夹」（Mac 也可一键添加「内置音效」），左侧自动完整保留你原本的多级子目录结构。',
+      '顶部搜索框支持中文、英文、拼音和文件夹名（如 clicks / whoosh / 敲门）；右侧下拉可按智能识别的中文类别筛选。',
+      '按空格键快速试听、点击右侧红金波形任意位置跳转进度；按住任意音效行可直接拖进 Final Cut / Premiere / 剪映时间线。'
+    ]
+  },
+  download: {
+    title: '视频下载 · 按平台自动归类 + 独立下载队列浮框',
+    steps: [
+      '点击「粘贴并解析」直接读取剪贴板中的分享文案或链接（支持 YouTube、抖音、小红书、Bilibili、TikTok、Instagram、X、Facebook 等，一次最多 50 条）。',
+      '解析完成后选择画质并点「下载视频」；点击右上角「下载队列」可弹出独立进度窗口查看实时速度和取消/重试。',
+      '下方视频库默认按平台分组展示，支持折叠和搜索；若抖音/小红书提示受限，点击卡片验证按钮在独立窗口播放即可重试。'
+    ]
+  },
+  convert: {
+    title: 'NCM 转 MP3 · 离线无损转换并自动入库 Eagle',
+    steps: [
+      '点击「选择 NCM 文件…」批量选中网易云音乐文件（原文件只读保留，不损坏原音频）。',
+      '选择「自动（原 MP3 直接提取，FLAC 转 320 kbps）」后点「开始转换」。',
+      '转换完成后可在卡片直接点「▶ 试听 BGM」或复制文件；开启 Eagle 后会自动写入歌曲信息并送入你的统一 BGM 文件夹。'
+    ]
+  },
+  bgm: {
+    title: 'BGM 整理台 · 专治散落 PremiumBeat 音乐的自动打标流',
+    steps: [
+      '直接把散落的文件夹、音频或未解压的 PremiumBeat .zip 压缩包拖进窗口，毫秒级读取内嵌 Mood/Genre/BPM/时长版本并转成中文或双语标签。',
+      '勾选「跳至高潮试听 (30%)」后按空格键直接从副歌听起，2 秒判断合不合适。',
+      '在右侧检查器点击高频场景标签（可开启「批量作用于已勾选」一次性打标），最后点「✦ 批量入库 Eagle」统一归档。'
+    ]
+  },
+  history: {
+    title: '文件历史 · 按平台快速找回所有已下载和转换的素材',
+    steps: [
+      '点击顶部平台胶囊（如 YouTube / 抖音 / 小红书）或输入标题/作者关键词快速筛选历史文件。',
+      '每条记录都支持再次「✦ 发送到 Eagle」、快捷试听、复制文件或在 Finder / 资源管理器精准定位。'
+    ]
+  },
+  settings: {
+    title: '偏好与 Eagle · 10 秒打通正版 Eagle 4.0 素材库',
+    steps: [
+      '先启动正版 Eagle，点击「↻ 刷新连接与目录」自动同步当前资源库的全部树形文件夹。',
+      '为 BGM 和视频参考各选定一个统一目标文件夹（或点「+ 新建」直接在 Eagle 中创建），填好默认标签并保存。',
+      '下方可自定义视频与 NCM 输出保存位置，或一键清除本次运行导入的临时平台 Cookie。'
+    ]
+  }
+};
+
 // ---------- Helpers ----------
 
 async function api(path, method = 'GET', data) {
@@ -215,6 +273,81 @@ $('tr-seek').oninput = () => {
   if (audioEl.duration) audioEl.currentTime = Number($('tr-seek').value);
 };
 
+// ---------- Onboarding Welcome & Per-Tab Guide ----------
+
+function openWelcomeModal() {
+  $('welcome-backdrop').hidden = false;
+}
+
+async function dismissWelcomeModal() {
+  $('welcome-backdrop').hidden = true;
+  if (!state.prefs.onboardingWelcomeSeen) {
+    state.prefs.onboardingWelcomeSeen = true;
+    try {
+      const r = await api('cutvault/prefs', 'PUT', { patch: { onboardingWelcomeSeen: true } });
+      state.prefs = r.prefs;
+    } catch {}
+  }
+  maybeShowTabGuide(state.tab, false);
+}
+
+function maybeShowTabGuide(tab, force = false) {
+  const guide = TAB_GUIDES[tab];
+  const banner = $('tab-guide-banner');
+  if (!guide) {
+    banner.hidden = true;
+    return;
+  }
+  // Don't show behind welcome modal on initial launch
+  if (!force && !$('welcome-backdrop').hidden) {
+    banner.hidden = true;
+    return;
+  }
+  const seen = state.prefs.onboardingSeenTabs || [];
+  if (!force && seen.includes(tab)) {
+    banner.hidden = true;
+    return;
+  }
+  $('tab-guide-title').textContent = guide.title;
+  const stepsEl = $('tab-guide-steps');
+  stepsEl.replaceChildren();
+  for (const s of guide.steps) {
+    stepsEl.append(el('li', '', s));
+  }
+  banner.hidden = false;
+}
+
+async function dismissCurrentTabGuide() {
+  $('tab-guide-banner').hidden = true;
+  const seen = Array.from(new Set([...(state.prefs.onboardingSeenTabs || []), state.tab]));
+  state.prefs.onboardingSeenTabs = seen;
+  try {
+    const r = await api('cutvault/prefs', 'PUT', { patch: { onboardingSeenTabs: seen } });
+    state.prefs = r.prefs;
+  } catch {}
+}
+
+$('open-welcome-btn').onclick = () => openWelcomeModal();
+$('welcome-start-btn').onclick = () => dismissWelcomeModal();
+$('welcome-go-eagle').onclick = async () => {
+  await dismissWelcomeModal();
+  switchTab('settings');
+};
+$('welcome-reset-guides').onclick = async () => {
+  try {
+    const r = await api('cutvault/prefs', 'PUT', { patch: { onboardingWelcomeSeen: false, onboardingSeenTabs: [] } });
+    state.prefs = r.prefs;
+    toast('已重置全部新手提示', '点击每个侧边栏功能时将重新展示操作指引', 'success');
+  } catch (e) {
+    toast('重置失败', e.message, 'error');
+  }
+};
+$('welcome-backdrop').addEventListener('click', e => {
+  if (e.target === $('welcome-backdrop')) dismissWelcomeModal();
+});
+$('tab-guide-dismiss').onclick = () => dismissCurrentTabGuide();
+$('reopen-tab-guide-btn').onclick = () => maybeShowTabGuide(state.tab, true);
+
 // ---------- Navigation & Shortcuts ----------
 
 function switchTab(tab) {
@@ -225,6 +358,7 @@ function switchTab(tab) {
   for (const sec of document.querySelectorAll('.tab-view')) {
     sec.hidden = sec.id !== 'view-' + tab;
   }
+  maybeShowTabGuide(tab, false);
   if (tab === 'sounds' && !state.soundItems.length && (state.prefs.soundRoots || []).length) {
     indexAndLoadSounds();
   }
@@ -250,6 +384,7 @@ document.addEventListener('keydown', e => {
     }
   }
   if (e.key === 'Escape') {
+    if (!$('welcome-backdrop').hidden) dismissWelcomeModal();
     if (state.queueOpen) setQueueModal(false);
     if (!$('generic-backdrop').hidden) $('generic-backdrop').hidden = true;
   }
@@ -1747,6 +1882,11 @@ async function bootstrap() {
     audioEl.volume = Number($('tr-vol').value);
     updateEagleTelemetryUI();
     renderCacheView();
+    if (!state.prefs.onboardingWelcomeSeen) {
+      openWelcomeModal();
+    } else {
+      maybeShowTabGuide(state.tab, false);
+    }
     await pollMediaState();
     setInterval(pollMediaState, 1600);
   } catch (e) {

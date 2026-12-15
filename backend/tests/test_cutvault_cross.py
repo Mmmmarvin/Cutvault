@@ -180,8 +180,19 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.0.0"
-        assert "prefs" in data
+        assert data["version"] == "2.0.2"
+        assert data["prefs"]["onboardingWelcomeSeen"] is False
+        assert data["prefs"]["onboardingSeenTabs"] == []
+
+        # Persist onboarding state
+        upd = client.put(
+            "/api/cutvault/prefs",
+            headers=headers,
+            json={"patch": {"onboardingWelcomeSeen": True, "onboardingSeenTabs": ["cache", "sounds"]}},
+        )
+        assert upd.status_code == 200
+        assert upd.json()["prefs"]["onboardingWelcomeSeen"] is True
+        assert upd.json()["prefs"]["onboardingSeenTabs"] == ["cache", "sounds"]
 
         st = client.get("/api/state", headers=headers)
         assert st.status_code == 200

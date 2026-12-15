@@ -29,6 +29,8 @@ DEFAULTS: dict[str, Any] = {
     "eagleImportedJobIDs": [],
     "eagleImportedAudioPaths": [],
     "bgmTagStyle": "中文简洁",
+    "onboardingWelcomeSeen": False,
+    "onboardingSeenTabs": [],
 }
 
 
@@ -50,7 +52,7 @@ class PreferencesStore:
                 merged = dict(DEFAULTS)
                 merged.update(raw)
                 # Ensure list types stay lists
-                for list_key in ("libraryRoots", "soundRoots", "favorites", "recentSounds", "eagleImportedJobIDs", "eagleImportedAudioPaths"):
+                for list_key in ("libraryRoots", "soundRoots", "favorites", "recentSounds", "eagleImportedJobIDs", "eagleImportedAudioPaths", "onboardingSeenTabs"):
                     val = merged.get(list_key)
                     merged[list_key] = list(val) if isinstance(val, list) else []
                 if not isinstance(merged.get("overrides"), dict):

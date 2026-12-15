@@ -75,12 +75,25 @@
           </div>
           <div class="telemetry-meta" id="side-platform-meta">CUTVAULT V2.0</div>
         </div>
+        <button id="open-welcome-btn" class="sidebar-guide-btn" type="button">✦ 版本与新手引导</button>
       </div>
     </aside>
 
     <!-- Main Workspace Column -->
     <div class="workspace-col">
       <div class="drag-strip"></div>
+
+      <!-- Contextual First-Visit Tab Guide Banner -->
+      <div id="tab-guide-banner" class="tab-guide-banner" hidden>
+        <div class="tab-guide-head">
+          <div class="heading-left">
+            <span class="guide-badge">首次使用指引</span>
+            <strong id="tab-guide-title"></strong>
+          </div>
+          <button id="tab-guide-dismiss" class="primary small" type="button">知道了 · 下次不再提示</button>
+        </div>
+        <ol id="tab-guide-steps" class="tab-guide-steps"></ol>
+      </div>
 
       <!-- 1. CACHE CLEANER -->
       <section class="tab-view" id="view-cache">
@@ -454,8 +467,54 @@
           <button id="mini-stop" class="link-btn" type="button">✕</button>
         </div>
         <div id="status-message" class="status-msg">CutVault V2.0 · 跨平台碳黑渐变红工作站已就绪</div>
-        <div class="status-ver">CUTVAULT 2.0 · CROSS-PLATFORM</div>
+        <div class="status-ver-wrap">
+          <button id="reopen-tab-guide-btn" class="link-btn" type="button" title="查看当前模块操作指引">? 本页指引</button>
+          <span class="status-ver">CUTVAULT 2.0 · CROSS-PLATFORM</span>
+        </div>
       </footer>
+    </div>
+  </div>
+
+  <!-- First-Run Welcome & Workflow Overview Modal -->
+  <div id="welcome-backdrop" class="modal-backdrop" hidden>
+    <div class="modal-dialog welcome-dialog" role="dialog" aria-modal="true">
+      <div class="welcome-hero">
+        <div class="brand-mark large-mark">CV</div>
+        <div>
+          <div class="eyebrow">CREATOR ARMORY · 新手快速上手</div>
+          <h2>欢迎使用 剪辑武器库 · CutVault 2.0</h2>
+          <p class="subtitle">集剪辑缓存维护、音效层级检索、多平台视频下载、BGM 智能打标与 Eagle 4.0 直连于一体。</p>
+        </div>
+      </div>
+      <div class="welcome-body">
+        <div class="welcome-grid">
+          <div class="welcome-card">
+            <div class="welcome-step">01 · 剪辑维护</div>
+            <h3>缓存清理 + 中文音效</h3>
+            <p>一键扫描 Final Cut Pro、Premiere Pro、剪映专业版可安全释放的渲染缓存（绝不动原片与工程）；音效库完整保留原文件夹层级，支持拼音检索与直接拖入时间线。</p>
+          </div>
+          <div class="welcome-card">
+            <div class="welcome-step">02 · 素材猎手</div>
+            <h3>社媒视频下载 + NCM + BGM 整理</h3>
+            <p>支持主流社媒视频解析并按平台分组归类（右上角弹出独立下载队列）；网易云 NCM 离线转 MP3；散落 PremiumBeat 音乐拖入自动识别 Mood/Genre/BPM。</p>
+          </div>
+          <div class="welcome-card">
+            <div class="welcome-step">03 · 资产沉淀</div>
+            <h3>正版 Eagle 4.0 一键直连</h3>
+            <p>前往「偏好与 Eagle」选定唯一 BGM 文件夹后，NCM 转换与 BGM 整理台均可一键/自动入库 Eagle 并附加标准多维标签，剪片时按标签秒筛。</p>
+          </div>
+        </div>
+        <div class="welcome-tip-bar">
+          <span>💡 提示：首次点击左侧每一个功能模块时，顶部都会自动展示该模块专属的 3 步操作指引；随时可点右下角「? 本页指引」重看。</span>
+        </div>
+      </div>
+      <div class="modal-foot welcome-foot">
+        <button id="welcome-reset-guides" class="link-btn" type="button">重置所有模块新手提示</button>
+        <div class="btn-group">
+          <button id="welcome-go-eagle" class="ghost small" type="button">先去配置 Eagle</button>
+          <button id="welcome-start-btn" class="primary" type="button">开始使用武器库 →</button>
+        </div>
+      </div>
     </div>
   </div>
 
