@@ -180,7 +180,7 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.0.3"
+        assert data["version"] == "2.0.4"
         assert data["prefs"]["onboardingWelcomeSeen"] is False
         assert data["prefs"]["onboardingSeenTabs"] == []
 
@@ -222,3 +222,47 @@ def test_worker_emit_safe_under_gbk_stdout(monkeypatch):
     assert parsed["event"] == "result"
     assert parsed["metadata"]["title"] == korean_title
     assert parsed["metadata"]["author"] == "한국 채널"
+
+
+def test_windows_dropfiles_payload_encoding():
+    """Verify Win32 CF_HDROP DROPFILES binary structure supports Korean/Chinese UTF-16LE paths."""
+    from cutvault.win_clipboard import build_dropfiles_payload
+
+    p1 = r"C:\Users\Marvin\Downloads\LE SSERAFIM (르세라핌) 'Smart' [KNexS61fjus].mp4"
+    p2 = r"C:\Users\Marvin\Downloads\G.E.M.鄧紫棋【自由的你】.mp4"
+    payload = build_dropfiles_payload([p1, p2])
+
+    pfiles, x, y, fnc, fwide = struct.unpack("<IiiII", payload[:20])
+    assert (pfiles, x, y, fnc, fwide) == (20, 0, 0, 0, 1)
+    decoded = payload[20:].decode("utf-16-le")
+    assert decoded == f"{p1}\x00{p2}\x00\x00"
+
+
+def test_store_auto_repairs_corrupted_gbk_files(tmp_path: Path):
+    """Verify Store auto-heals legacy v2.0.1 mojibake paths from real files on disk."""
+    from medialink.store import Store
+
+    db_path = tmp_path / "history.sqlite3"
+    job_dir = tmp_path / "job_gem"
+    job_dir.mkdir()
+    real_file = job_dir / "G.E.M.鄧紫棋【自由的你 Free to Be You】 [abc123].mp4"
+    real_file.write_bytes(b"mp4-content")
+
+    s1 = Store(db_path)
+    s1.add({
+        "id": "job_gem",
+        "kind": "download",
+        "status": "completed",
+        "directory": str(job_dir),
+        "metadata": {"title": "G.E.M.\ufffd\ufffd\ufffd Free to Be You"},
+        "files": [str(job_dir / "G.E.M.\ufffd\ufffd\ufffd.mp4")],
+    })
+    s1.db.close()
+
+    # Re-open Store (simulating upgrading to v2.0.4) -> should auto-repair file path & title
+    s2 = Store(db_path)
+    repaired = s2.get("job_gem")
+    s2.db.close()
+    assert repaired["files"] == [str(real_file)]
+    assert "\ufffd" not in repaired["metadata"]["title"]
+    assert "鄧紫棋" in repaired["metadata"]["title"]

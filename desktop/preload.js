@@ -12,10 +12,10 @@ contextBridge.exposeInMainWorld('cutvaultBridge', {
     }
   },
   chooseDialog: options => ipcRenderer.invoke('cutvault:chooseDialog', options),
-  revealInFolder: filePath => ipcRenderer.invoke('cutvault:revealInFolder', filePath),
+  revealInFolder: (filePath, fallbackDir) => ipcRenderer.invoke('cutvault:revealInFolder', { filePath, fallbackDir }),
   openExternal: url => ipcRenderer.invoke('cutvault:openExternal', url),
   readClipboard: () => ipcRenderer.invoke('cutvault:readClipboard'),
-  copyFilePaths: paths => ipcRenderer.invoke('cutvault:copyFilePaths', paths),
+  copyFilePaths: (paths, fallbackDir) => ipcRenderer.invoke('cutvault:copyFilePaths', { paths, fallbackDir }),
   startDrag: filePath => ipcRenderer.send('cutvault:startDrag', filePath),
   importCookieFile: payload => ipcRenderer.invoke('cutvault:importCookieFile', payload),
   openVerification: payload => ipcRenderer.invoke('cutvault:openVerification', payload),

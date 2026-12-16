@@ -841,9 +841,16 @@ async function renderSoundDetail() {
     kind: 'sound'
   });
   const copyBtn = el('button', 'ghost small', '复制文件');
-  copyBtn.onclick = async () => { await bridge?.copyFilePaths([s.path]); toast('已复制音频文件', '可在 Finder / 资源管理器或剪辑软件粘贴', 'success'); };
+  copyBtn.onclick = async () => {
+    const res = await bridge?.copyFilePaths([s.path]);
+    if (res === true || res?.ok) toast('已复制音频文件', '可在 Finder / 资源管理器或剪辑软件直接 Ctrl+V / ⌘V 粘贴', 'success');
+    else toast('复制文件失败', res?.detail || '音频文件不存在', 'error');
+  };
   const revealBtn = el('button', 'ghost small', '定位文件');
-  revealBtn.onclick = () => bridge?.revealInFolder(s.path);
+  revealBtn.onclick = async () => {
+    const res = await bridge?.revealInFolder(s.path);
+    if (res && res !== true && !res.ok) toast('定位文件失败', res.detail || '文件不存在', 'warning');
+  };
   actions.append(editBtn, eagleBtn, copyBtn, revealBtn);
   pane.append(actions, el('div', 'path-line selectable', s.path));
 
@@ -1101,9 +1108,17 @@ function buildJobCard(j) {
 
     if (bridge) {
       const cp = el('button', 'ghost small', '复制文件');
-      cp.onclick = async () => { await bridge.copyFilePaths(j.files); toast('已复制文件', '可直接粘贴到剪辑软件', 'success'); };
+      cp.onclick = async () => {
+        const res = await bridge.copyFilePaths(j.files, j.directory);
+        if (res === true || res?.ok) toast('已复制文件', '可直接粘贴到资源管理器、Premiere Pro 或剪映', 'success');
+        else toast('复制文件失败', res?.detail || '未找到对应本地文件', 'error');
+      };
       const rev = el('button', 'ghost small', '定位文件');
-      rev.onclick = () => bridge.revealInFolder(first);
+      rev.onclick = async () => {
+        const res = await bridge.revealInFolder(first, j.directory);
+        if (res && res !== true && !res.ok) toast('定位文件失败', res.detail || '文件或目录不存在', 'warning');
+        else if (res?.openedDirOnly) toast('已打开所在文件夹', '原文件名已变更，已定位到任务保存目录', 'info');
+      };
       actions.append(cp, rev);
     }
   }

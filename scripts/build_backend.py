@@ -43,6 +43,7 @@ def main() -> None:
     cmd = [
         sys.executable, "-m", "PyInstaller",
         "--noconfirm", "--clean", "--onedir",
+        "--python-option", "X utf8",
         "--name", "cutvault-server",
         "--distpath", str(DIST_OUT),
         "--workpath", str(WORK_DIR / "pyi"),

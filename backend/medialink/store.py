@@ -1,7 +1,14 @@
 import json
+import re
 import sqlite3
 import threading
 from datetime import datetime, timezone
+from pathlib import Path
+
+MEDIA_FILE_EXTS = {
+    '.mp4', '.mkv', '.webm', '.mov', '.m4v', '.flv', '.ts', '.avi',
+    '.mp3', '.wav', '.flac', '.m4a', '.aac', '.ogg',
+}
 
 
 def now():
@@ -19,6 +26,41 @@ class Store:
         for job in self.all():
             if job['status'] in ('queued', 'running', 'cancelling'):
                 self.update(job['id'], status='interrupted', error='上次运行意外结束，可重试；原有文件已保留。')
+            elif job['status'] == 'completed' and job.get('files'):
+                self._repair_legacy_paths(job)
+
+    def _repair_legacy_paths(self, job):
+        """Auto-heal corrupted Windows GBK/mojibake file paths from v2.0.1 using real files in job['directory']."""
+        files = job.get('files') or []
+        needs_repair = any(('\ufffd' in str(f)) or (not Path(str(f)).exists()) for f in files)
+        if not needs_repair:
+            return
+        job_dir_raw = job.get('directory') or ''
+        if not job_dir_raw:
+            return
+        job_dir = Path(job_dir_raw)
+        if not job_dir.is_dir():
+            return
+        try:
+            disk_files = sorted(
+                (str(p) for p in job_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_FILE_EXTS),
+                key=lambda s: Path(s).stat().st_mtime,
+                reverse=True,
+            )
+        except OSError:
+            return
+        if not disk_files:
+            return
+        patch = {'files': disk_files}
+        meta = dict(job.get('metadata') or {})
+        title = str(meta.get('title') or '')
+        if '\ufffd' in title:
+            stem = Path(disk_files[0]).stem
+            cleaned = re.sub(r'\s*\[[^\]]+\]\s*$', '', stem).strip()
+            if cleaned:
+                meta['title'] = cleaned
+                patch['metadata'] = meta
+        self.update(job['id'], **patch)
 
     def all(self):
         with self.lock:

@@ -49,12 +49,100 @@ function matchesPlatformDomain(rawUrl, platform) {
 function isTrustedSender(event) {
   if (!backendBaseURL) return false;
   try {
-    const senderUrl = new URL(event.senderFrame.url);
+    const rawUrl = event?.senderFrame?.url || event?.sender?.getURL?.() || '';
+    if (!rawUrl) return false;
+    const senderUrl = new URL(rawUrl);
     const base = new URL(backendBaseURL);
     return senderUrl.hostname === '127.0.0.1' && senderUrl.port === base.port;
   } catch {
     return false;
   }
+}
+
+const MEDIA_EXT_RE = /\.(mp4|mkv|webm|mov|m4v|flv|ts|avi|mp3|wav|flac|m4a|aac|ogg)$/i;
+
+function canonicalPath(p) {
+  const abs = path.resolve(String(p));
+  try {
+    return fs.realpathSync.native ? fs.realpathSync.native(abs) : fs.realpathSync(abs);
+  } catch {
+    return abs;
+  }
+}
+
+function findMediaInDirectory(dirPath) {
+  try {
+    const dir = canonicalPath(dirPath);
+    if (!fs.existsSync(dir) || !fs.statSync(dir).isDirectory()) return [];
+    const entries = fs.readdirSync(dir)
+      .map(name => path.join(dir, name))
+      .filter(full => {
+        try {
+          return fs.statSync(full).isFile() && MEDIA_EXT_RE.test(full);
+        } catch {
+          return false;
+        }
+      });
+    entries.sort((a, b) => {
+      try {
+        return fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs;
+      } catch {
+        return 0;
+      }
+    });
+    return entries.map(canonicalPath);
+  } catch {
+    return [];
+  }
+}
+
+function resolveExistingMediaPath(rawPath, fallbackDir) {
+  const candidates = [];
+  if (typeof rawPath === 'string' && rawPath.trim()) {
+    const normalized = path.resolve(rawPath.trim());
+    if (fs.existsSync(normalized)) {
+      const real = canonicalPath(normalized);
+      const isDir = fs.statSync(real).isDirectory();
+      return { file: isDir ? null : real, dir: isDir ? real : path.dirname(real) };
+    }
+    candidates.push(path.dirname(normalized));
+  }
+  if (typeof fallbackDir === 'string' && fallbackDir.trim()) {
+    candidates.unshift(path.resolve(fallbackDir.trim()));
+  }
+  for (const dir of candidates) {
+    if (!dir) continue;
+    try {
+      if (fs.existsSync(dir) && fs.statSync(dir).isDirectory()) {
+        const media = findMediaInDirectory(dir);
+        if (media.length) return { file: media[0], dir: canonicalPath(dir), recovered: true };
+        return { file: null, dir: canonicalPath(dir), recovered: false };
+      }
+    } catch {}
+  }
+  return { file: null, dir: null, recovered: false };
+}
+
+function copyWindowsFilesPowerShell(paths) {
+  return new Promise(resolve => {
+    const b64 = Buffer.from(JSON.stringify(paths), 'utf8').toString('base64');
+    const script = [
+      'Add-Type -AssemblyName System.Windows.Forms;',
+      `$json = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String('${b64}'));`,
+      '$items = ConvertFrom-Json $json;',
+      '$col = New-Object System.Collections.Specialized.StringCollection;',
+      'foreach ($p in @($items)) { [void]$col.Add([string]$p) };',
+      '[System.Windows.Forms.Clipboard]::SetFileDropList($col)'
+    ].join(' ');
+    const proc = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-STA', '-WindowStyle', 'Hidden', '-Command', script], {
+      windowsHide: true,
+      stdio: ['ignore', 'ignore', 'pipe']
+    });
+    let err = '';
+    proc.stderr.on('data', d => { err += d.toString(); });
+    proc.on('error', e => resolve({ ok: false, detail: String(e?.message || e) }));
+    proc.on('exit', code => resolve(code === 0 ? { ok: true } : { ok: false, detail: err.trim() || `PowerShell exit ${code}` }));
+  });
 }
 
 function resolveBackendCommand() {
@@ -480,13 +568,21 @@ ipcMain.handle('cutvault:chooseDialog', async (event, options = {}) => {
   return res.canceled ? [] : res.filePaths;
 });
 
-ipcMain.handle('cutvault:revealInFolder', async (event, filePath) => {
-  if (!isTrustedSender(event) || !filePath) return false;
-  if (fs.existsSync(filePath)) {
-    shell.showItemInFolder(filePath);
-    return true;
+ipcMain.handle('cutvault:revealInFolder', async (event, payload) => {
+  if (!isTrustedSender(event) || !payload) return { ok: false, detail: '未授权或缺少文件路径' };
+  const filePath = typeof payload === 'string' ? payload : payload.filePath;
+  const fallbackDir = typeof payload === 'object' ? payload.fallbackDir : '';
+  const resolved = resolveExistingMediaPath(filePath, fallbackDir);
+  if (resolved.file) {
+    shell.showItemInFolder(resolved.file);
+    return { ok: true, path: resolved.file, openedDirOnly: false };
   }
-  return false;
+  if (resolved.dir) {
+    const openErr = await shell.openPath(resolved.dir);
+    if (!openErr) return { ok: true, path: resolved.dir, openedDirOnly: true };
+    return { ok: false, detail: openErr };
+  }
+  return { ok: false, detail: '文件及所在目录不存在，可能已被移动或删除' };
 });
 
 ipcMain.handle('cutvault:openExternal', async (event, rawUrl) => {
@@ -509,18 +605,47 @@ ipcMain.handle('cutvault:readClipboard', async event => {
   };
 });
 
-ipcMain.handle('cutvault:copyFilePaths', async (event, paths) => {
-  if (!isTrustedSender(event) || !Array.isArray(paths) || !paths.length) return false;
-  const existing = paths.filter(p => typeof p === 'string' && fs.existsSync(p));
-  if (!existing.length) return false;
+ipcMain.handle('cutvault:copyFilePaths', async (event, payload) => {
+  if (!isTrustedSender(event) || !payload) return { ok: false, detail: '未授权或缺少文件路径' };
+  const rawPaths = Array.isArray(payload) ? payload : (Array.isArray(payload.paths) ? payload.paths : []);
+  const fallbackDir = (!Array.isArray(payload) && typeof payload === 'object') ? payload.fallbackDir : '';
+  if (!rawPaths.length && !fallbackDir) return { ok: false, detail: '没有可复制的文件' };
+
+  const existingSet = new Set();
+  for (const p of rawPaths) {
+    const resolved = resolveExistingMediaPath(p, fallbackDir);
+    if (resolved.file) existingSet.add(resolved.file);
+  }
+  if (!existingSet.size && fallbackDir) {
+    for (const f of findMediaInDirectory(fallbackDir)) existingSet.add(f);
+  }
+  const existing = Array.from(existingSet);
+  if (!existing.length) {
+    return { ok: false, detail: '文件不存在（可能已被移动、重命名或删除）' };
+  }
+
   if (process.platform === 'darwin') {
-    const plistItems = existing.map(p => `<string>${p.replace(/&/g, '&amp;').replace(/</g, '&lt;')}</string>`).join('');
+    const esc = s => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+    const plistItems = existing.map(p => `<string>${esc(p)}</string>`).join('');
     const plist = `<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><array>${plistItems}</array></plist>`;
     clipboard.writeBuffer('NSFilenamesPboardType', Buffer.from(plist, 'utf-8'));
-  } else {
-    clipboard.writeText(existing.join('\n'));
+    return { ok: true, count: existing.length };
   }
-  return true;
+
+  if (process.platform === 'win32') {
+    try {
+      const apiRes = await postBackendJSON('/api/cutvault/copy-files', { paths: existing });
+      if (apiRes.status === 200 && apiRes.data?.ok) {
+        return { ok: true, count: existing.length };
+      }
+    } catch {}
+    const psRes = await copyWindowsFilesPowerShell(existing);
+    if (psRes.ok) return { ok: true, count: existing.length };
+    return { ok: false, detail: psRes.detail || '写入 Windows 文件剪贴板失败' };
+  }
+
+  clipboard.writeText(existing.join('\n'));
+  return { ok: true, count: existing.length };
 });
 
 ipcMain.on('cutvault:startDrag', (event, filePath) => {

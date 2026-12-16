@@ -28,6 +28,7 @@ from .eagle_client import EagleClient, parse_tags
 from .paths import cutdesk_data_dir, default_download_dir, medialink_data_dir, platform_name
 from .prefs import PreferencesStore
 from .sound_library import AUDIO_EXTENSIONS, SoundLibraryService
+from .win_clipboard import copy_files_to_windows_clipboard
 
 
 class PrefsPatch(BaseModel):
@@ -88,6 +89,10 @@ class EagleImportInput(BaseModel):
     annotation: str = ""
     job_id: str = ""
     kind: str = "bgm"  # bgm | video | sound
+
+
+class CopyFilesInput(BaseModel):
+    paths: list[str] = Field(min_length=1, max_length=200)
 
 
 def create_cutvault_app(
@@ -321,6 +326,15 @@ def create_cutvault_app(
             "importedJobIDs": prefs.get("eagleImportedJobIDs", []),
             "importedAudioPaths": prefs.get("eagleImportedAudioPaths", []),
         }
+
+    # ---------- Native Windows CF_HDROP Clipboard ----------
+
+    @app.post("/api/cutvault/copy-files")
+    def copy_files_win(body: CopyFilesInput):
+        ok, detail = copy_files_to_windows_clipboard(body.paths)
+        if not ok:
+            raise HTTPException(400, detail or "写入剪贴板失败")
+        return {"ok": True, "count": len(body.paths)}
 
     # ---------- Safe Local Audio Streaming (for HTML5 <audio> playback) ----------
 
