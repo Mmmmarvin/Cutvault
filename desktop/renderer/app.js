@@ -201,6 +201,9 @@ function fmtBytes(n) {
 function fmtDuration(sec) {
   if (sec == null || !Number.isFinite(Number(sec))) return '—';
   const s = Math.max(0, Number(sec));
+  if (s > 0 && s < 10) {
+    return `00:0${s.toFixed(1)}`;
+  }
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 }
 
@@ -242,29 +245,48 @@ $('generic-backdrop').addEventListener('click', e => {
 const audioEl = $('global-audio');
 audioEl.volume = 0.55;
 
+let audioPlaySeq = 0;
+
 function playAudioFile(filePath, title, { startOffset = 0, soundId = null } = {}) {
   if (!filePath) return;
-  if (state.playingPath === filePath && !audioEl.paused) {
+  if (state.playingPath === filePath && !audioEl.paused && !audioEl.error) {
     audioEl.pause();
     syncAudioUI();
     return;
   }
-  if (state.playingPath === filePath && audioEl.paused && audioEl.src) {
-    audioEl.play().catch(e => toast('试听失败', e.message, 'error'));
+  if (state.playingPath === filePath && audioEl.paused && audioEl.src && !audioEl.error && audioEl.readyState >= 2) {
+    audioEl.play().catch(e => {
+      if (e?.name !== 'AbortError') toast('试听失败', e.message, 'error');
+    });
     syncAudioUI();
     return;
   }
+  const seq = ++audioPlaySeq;
   state.playingPath = filePath;
   state.playingTitle = title || filePath.split(/[\\/]/).pop();
   state.playingSoundId = soundId;
-  audioEl.src = `/media/audio?path=${encodeURIComponent(filePath)}&t=${encodeURIComponent(token)}`;
   audioEl.onloadedmetadata = () => {
-    if (startOffset > 0 && audioEl.duration && startOffset < audioEl.duration - 2) {
+    if (seq !== audioPlaySeq) return;
+    if (startOffset > 0 && audioEl.duration && startOffset < audioEl.duration - 0.15) {
       audioEl.currentTime = startOffset;
     }
-    audioEl.play().catch(e => toast('试听失败', e.message, 'error'));
+    audioEl.play().catch(e => {
+      if (seq === audioPlaySeq && e?.name !== 'AbortError') {
+        toast('试听失败', e.message, 'error');
+      }
+    });
     syncAudioUI();
   };
+  audioEl.onerror = () => {
+    if (seq !== audioPlaySeq) return;
+    state.playingPath = '';
+    state.playingTitle = '';
+    state.playingSoundId = null;
+    toast('试听失败', '音频文件无法解码或已被移动', 'error');
+    syncAudioUI();
+  };
+  audioEl.src = `/media/audio?path=${encodeURIComponent(filePath)}&t=${encodeURIComponent(token)}`;
+  audioEl.load();
   if (soundId) {
     api('sounds/recent', 'POST', { sound_id: soundId }).catch(() => {});
   }
@@ -859,10 +881,11 @@ async function renderSoundDetail() {
   pane.append(waveBox);
 
   pane.append(el('h3', 'job-title selectable', s.title));
-  if (s.title !== s.originalName) pane.append(el('div', 'muted small selectable', s.originalName));
+  if (s.title !== s.originalName) pane.append(el('div', 'muted small selectable', `原文件名：${s.originalName}`));
 
   const badges = el('div', 'tag-wrap');
   badges.append(el('span', 'chip lime', s.category));
+  if (s.autoTranslated) badges.append(el('span', 'chip', '自动中文翻译'));
   if (s.relativeFolder) badges.append(el('span', 'chip yellow', s.relativeFolder));
   pane.append(badges);
 

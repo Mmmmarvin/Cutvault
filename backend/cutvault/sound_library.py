@@ -17,6 +17,8 @@ from typing import Any
 from mutagen import File as MutagenFile
 from pypinyin import Style, lazy_pinyin
 
+from .sound_translator import has_chinese, translate_folder_label, translate_sound_name
+
 AUDIO_EXTENSIONS = {".wav", ".mp3", ".aif", ".aiff", ".m4a", ".flac", ".aac", ".caf", ".ogg"}
 APPLE_FCP_SOUNDS_ROOT = Path("/Library/Audio/Apple Loops/Apple/Final Cut Pro Sound Effects")
 
@@ -107,8 +109,9 @@ def _resolve_category(rel_folders: list[str]) -> str:
     return "自定义音效"
 
 
-def _describe_sound(stem: str, rel_folders: list[str]) -> tuple[str, str, list[str]]:
+def _describe_sound(stem: str, rel_folders: list[str]) -> tuple[str, str, list[str], bool]:
     category = _resolve_category(rel_folders)
+    translated, was_translated = translate_sound_name(stem)
     low = re.sub(r"[^a-z0-9\u4e00-\u9fff]+", " ", stem.lower())
     tags = [category]
     for kw, cn, extra in FILENAME_LEXICON:
@@ -116,10 +119,52 @@ def _describe_sound(stem: str, rel_folders: list[str]) -> tuple[str, str, list[s
             for t in [cn, *extra]:
                 if t not in tags:
                     tags.append(t)
-    return stem, category, tags
+    return translated, category, tags, was_translated
+
+
+def _probe_caf_brief(path: Path) -> tuple[float | None, int | None, int | None]:
+    """Fast pure-Python Apple Core Audio Format (.caf) header prober."""
+    try:
+        with path.open("rb") as f:
+            if f.read(4) != b"caff":
+                return None, None, None
+            f.read(4)  # version + flags
+            sr = 0.0
+            ch = bpp = fpp = 0
+            valid_frames = data_bytes = 0
+            while True:
+                hdr = f.read(12)
+                if len(hdr) < 12:
+                    break
+                ctype, csize = struct.unpack(">4sq", hdr)
+                if ctype == b"desc" and csize >= 32:
+                    sr, _, _, bpp, fpp, ch, _ = struct.unpack(">d4sIIIII", f.read(32))
+                    if csize > 32:
+                        f.seek(csize - 32, os.SEEK_CUR)
+                elif ctype == b"pakt" and csize >= 24:
+                    _, valid_frames, _, _ = struct.unpack(">qqii", f.read(24))
+                    if csize > 24:
+                        f.seek(csize - 24, os.SEEK_CUR)
+                elif ctype == b"data":
+                    data_bytes = (csize - 4) if csize > 4 else max(0, path.stat().st_size - f.tell() - 4)
+                    break
+                else:
+                    if csize < 0:
+                        break
+                    f.seek(csize, os.SEEK_CUR)
+            if sr <= 0:
+                return None, None, None
+            frames = valid_frames if valid_frames > 0 else ((data_bytes // bpp) * fpp if (bpp > 0 and fpp > 0) else 0)
+            dur = round(frames / sr, 2) if frames > 0 else None
+            return dur, int(round(sr)), int(ch) if ch > 0 else None
+    except Exception:
+        return None, None, None
 
 
 def _probe_audio_brief(path: Path) -> tuple[float | None, int | None, int | None]:
+    ext = path.suffix.lower()
+    if ext == ".caf":
+        return _probe_caf_brief(path)
     try:
         audio = MutagenFile(path)
         if audio is not None and audio.info is not None:
@@ -129,7 +174,7 @@ def _probe_audio_brief(path: Path) -> tuple[float | None, int | None, int | None
             return (round(float(dur), 2) if dur else None, int(sr) if sr else None, int(ch) if ch else None)
     except Exception:
         pass
-    if path.suffix.lower() == ".wav":
+    if ext == ".wav":
         try:
             with wave.open(str(path), "rb") as w:
                 frames = w.getnframes()
@@ -202,7 +247,7 @@ class SoundLibraryService:
                     rel_dir = dp.relative_to(root)
                     rel_parts = list(rel_dir.parts) if str(rel_dir) != "." else []
                     rel_label = "/".join(rel_parts)
-                    title, category, tags = _describe_sound(fp.stem, rel_parts)
+                    title, category, tags, auto_translated = _describe_sound(fp.stem, rel_parts)
                     dur, sr, ch = _probe_audio_brief(fp)
                     custom = overrides.get(fid) if isinstance(overrides, dict) else None
                     custom_title = (custom or {}).get("title") or ""
@@ -222,6 +267,7 @@ class SoundLibraryService:
                         "immediateFolder": rel_parts[-1] if rel_parts else "",
                         "originalName": fp.stem,
                         "title": display_title,
+                        "autoTranslated": auto_translated and not bool(custom_title.strip()),
                         "category": category,
                         "tags": tags,
                         "bytes": size,
@@ -232,14 +278,20 @@ class SoundLibraryService:
                         "searchDoc": search_text,
                     }
 
-                    # Populate folder tree counts
+                    # Populate folder tree counts (with bilingual label for English folders)
                     curr = root_builders[rkey]
                     running = root
                     for seg in rel_parts:
                         running = running / seg
                         skey = str(running.resolve())
                         if skey not in curr["children"]:
-                            curr["children"][skey] = {"id": skey, "name": seg, "directCount": 0, "children": {}}
+                            curr["children"][skey] = {
+                                "id": skey,
+                                "name": translate_folder_label(seg),
+                                "rawName": seg,
+                                "directCount": 0,
+                                "children": {},
+                            }
                         curr = curr["children"][skey]
                     curr["directCount"] += 1
 
@@ -254,6 +306,7 @@ class SoundLibraryService:
             return {
                 "id": node["id"],
                 "name": node["name"],
+                "rawName": node.get("rawName", node["name"]),
                 "count": total,
                 "directCount": node["directCount"],
                 "children": kids,

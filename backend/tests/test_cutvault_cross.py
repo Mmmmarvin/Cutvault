@@ -91,19 +91,23 @@ def test_sound_library_folder_tree_and_pinyin_search(tmp_path: Path):
     assert snap["total"] == 4
     assert len(snap["folderTree"]) == 1
     root_node = snap["folderTree"][0]
-    child_names = [c["name"] for c in root_node["children"]]
-    assert child_names == ["01. BUBBLES", "04. CLICKS", "SFX For Transitions"]
+    child_raw_names = [c["rawName"] for c in root_node["children"]]
+    assert child_raw_names == ["01. BUBBLES", "04. CLICKS", "SFX For Transitions"]
+    assert "气泡" in root_node["children"][0]["name"]
+    assert "点击" in root_node["children"][1]["name"]
 
     # Nested folder check
     trans_node = root_node["children"][2]
-    assert trans_node["children"][0]["name"] == "Whooshes"
+    assert trans_node["children"][0]["rawName"] == "Whooshes"
     assert trans_node["children"][0]["count"] == 1
 
-    # Smart category & folder filter
+    # Smart category, folder filter & automatic Chinese translation
     clicks_dir = str((sfx_root / "04. CLICKS").resolve())
     q_folder = svc.query(folder=clicks_dir)
     assert q_folder["matched"] == 2
     assert all(i["category"] == "点击按键" for i in q_folder["items"])
+    assert "点击" in q_folder["items"][0]["title"]
+    assert "电子" in q_folder["items"][0]["title"]
 
     # Pinyin search ("zhuan chang" -> 动效转场)
     q_py = svc.query(q="zhuanchang")
@@ -181,7 +185,7 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.1.0"
+        assert data["version"] == "2.1.1"
         assert data["prefs"]["onboardingWelcomeSeen"] is False
         assert data["prefs"]["onboardingSeenTabs"] == []
 
@@ -415,3 +419,48 @@ def test_update_checker_semver_and_platform_assets():
     mac_url, mac_name = select_platform_asset(assets, "macos")
     assert win_url == "https://example.com/win.exe" and win_name == "CutVault-Setup-2.2.0.exe"
     assert mac_url == "https://example.com/mac.dmg" and mac_name == "CutVault-2.2.0-arm64.dmg"
+
+
+def test_sound_chinese_translation_and_caf_preview_transcoding(tmp_path: Path):
+    import subprocess
+    from cutvault.audio_preview import AudioPreviewCache
+    from cutvault.sound_library import _probe_audio_brief
+    from cutvault.sound_translator import translate_sound_name
+    from medialink.worker import ffmpeg_path
+
+    # 1. Apple curated SFX translation
+    t1, ok1 = translate_sound_name("Body Hit 03")
+    assert ok1 and t1 == "击打身体 03"
+    t2, ok2 = translate_sound_name("Footsteps Bare Run 01")
+    assert ok2 and "跑步脚步声" in t2 and "赤脚" in t2
+
+    # 2. Custom imported English SFX translation (including parenthetical qualifiers)
+    t3, ok3 = translate_sound_name("Aggressive Transition - 01")
+    assert ok3 and "激进转场" in t3
+    t4, ok4 = translate_sound_name("Whoosh 21 (right-left, airy)")
+    assert ok4 and "呼啸掠过" in t4 and "右到左" in t4 and "空气感" in t4
+
+    # 3. Already-Chinese names stay completely untouched
+    t5, ok5 = translate_sound_name("敲门声_清脆版01")
+    assert not ok5 and t5 == "敲门声_清脆版01"
+
+    # 4. Real CAF/AIFF preview transcoding + CAF duration probing via bundled FFmpeg
+    ff = ffmpeg_path()
+    caf_file = tmp_path / "Body Hit Test.caf"
+    subprocess.run(
+        [
+            ff, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "sine=frequency=520:duration=0.45",
+            "-ar", "48000", "-ac", "2", "-c:a", "pcm_s16be", str(caf_file),
+        ],
+        check=True,
+    )
+    dur, sr, ch = _probe_audio_brief(caf_file)
+    assert dur is not None and 0.35 <= dur <= 0.60
+    assert sr == 48000 and ch == 2
+
+    cache = AudioPreviewCache(tmp_path / "preview_cache")
+    playable, media_type = cache.resolve_playable(caf_file)
+    assert media_type == "audio/wav"
+    assert playable.is_file() and playable.stat().st_size > 1000
+    assert playable.read_bytes()[:4] == b"RIFF"

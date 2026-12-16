@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from medialink.server import create_app as create_medialink_app
 
 from . import __version__
+from .audio_preview import AudioPreviewCache
 from .bgm_organizer import build_tags, scan_bgm_inputs
 from .brand_kit import BrandKitService
 from .cache_cleaner import CacheCleanerService
@@ -173,6 +174,7 @@ def create_cutvault_app(
     brand_kit = BrandKitService()
     media_tools = MediaToolService()
     updater = UpdateChecker()
+    audio_preview = AudioPreviewCache(cd_dir / "preview_cache")
     allowed_bgm_audio: set[str] = set()
 
     app.state.cutvault_prefs = prefs
@@ -562,8 +564,11 @@ def create_cutvault_app(
         target = Path(norm)
         if not target.is_file():
             raise HTTPException(404, "音频文件不存在")
-        mime, _ = mimetypes.guess_type(str(target))
-        return FileResponse(target, media_type=mime or "audio/mpeg")
+        try:
+            playable, media_type = audio_preview.resolve_playable(target)
+        except Exception as exc:
+            raise HTTPException(500, f"音频转码试听失败：{exc}") from exc
+        return FileResponse(playable, media_type=media_type)
 
     # ---------- Unified Frontend Renderer Static Hosting ----------
 
