@@ -586,15 +586,17 @@ ipcMain.handle('cutvault:revealInFolder', async (event, payload) => {
 });
 
 ipcMain.handle('cutvault:openExternal', async (event, rawUrl) => {
-  if (!isTrustedSender(event) || !rawUrl) return false;
+  if (!isTrustedSender(event) || !rawUrl) return { ok: false, detail: '未授权或链接为空' };
   try {
     const u = new URL(rawUrl);
     if (u.protocol === 'https:') {
       await shell.openExternal(u.toString());
-      return true;
+      return { ok: true };
     }
-  } catch {}
-  return false;
+    return { ok: false, detail: '仅允许打开 HTTPS 链接' };
+  } catch (err) {
+    return { ok: false, detail: String(err?.message || err) };
+  }
 });
 
 ipcMain.handle('cutvault:readClipboard', async event => {

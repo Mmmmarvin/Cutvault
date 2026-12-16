@@ -867,7 +867,7 @@ progress.neon-progress::-webkit-progress-value { background: linear-gradient(90d
   padding: 24px;
 }
 .modal-dialog {
-  width: min(560px, 100%);
+  width: min(600px, 100%);
   max-height: 82vh;
   background: #121215;
   border: 1px solid rgba(255, 42, 60, 0.45);
@@ -890,7 +890,60 @@ progress.neon-progress::-webkit-progress-value { background: linear-gradient(90d
 .modal-head h2 { margin: 0; font-size: 17px; }
 .modal-sub { padding: 9px 18px; font-size: 11.5px; color: var(--ink-muted); border-bottom: 1px solid var(--line); background: #0d0d10; }
 .modal-body { padding: 16px 18px; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
-.modal-foot { padding: 12px 18px; border-top: 1px solid var(--line); display: flex; justify-content: flex-end; gap: 8px; }
+.modal-foot {
+  padding: 12px 18px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.modal-foot button {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.choice-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.choice-card {
+  text-align: left;
+  padding: 13px 14px;
+  border-radius: 11px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, transform 0.12s ease;
+}
+.choice-card:hover {
+  border-color: var(--red);
+  background: linear-gradient(135deg, rgba(255, 42, 60, 0.16), rgba(255, 97, 56, 0.08));
+  transform: translateY(-1px);
+}
+.choice-card.recommended {
+  border-color: rgba(255, 42, 60, 0.55);
+  background: linear-gradient(135deg, rgba(255, 42, 60, 0.13), rgba(22, 22, 25, 0.95));
+}
+.choice-card-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.choice-card-sub {
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-muted);
+}
 
 .toast-container {
   position: fixed;

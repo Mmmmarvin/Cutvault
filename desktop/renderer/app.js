@@ -219,17 +219,28 @@ function toast(title, subtitle = '', kind = 'info', ms = 3600) {
   setTimeout(() => box.remove(), ms);
 }
 
-function openGenericModal(title, bodyBuilder, buttons) {
+function openGenericModal(title, bodyOrBuilder, buttons) {
   $('generic-modal-title').textContent = title;
   const body = $('generic-modal-body');
   const foot = $('generic-modal-foot');
   body.replaceChildren();
   foot.replaceChildren();
-  bodyBuilder(body);
-  for (const cfg of buttons) {
+  if (typeof bodyOrBuilder === 'function') {
+    bodyOrBuilder(body);
+  } else if (bodyOrBuilder instanceof Node) {
+    body.append(bodyOrBuilder);
+  } else if (typeof bodyOrBuilder === 'string' && bodyOrBuilder) {
+    body.append(el('p', 'muted', bodyOrBuilder));
+  }
+  const closeModal = () => { $('generic-backdrop').hidden = true; };
+  for (const cfg of buttons || []) {
+    if (cfg instanceof Node) {
+      foot.append(cfg);
+      continue;
+    }
     const b = el('button', cfg.cls || 'ghost small', cfg.label);
     b.type = 'button';
-    b.onclick = () => cfg.onClick(() => { $('generic-backdrop').hidden = true; });
+    b.onclick = () => cfg.onClick(closeModal);
     foot.append(b);
   }
   $('generic-backdrop').hidden = false;
@@ -2647,13 +2658,29 @@ function openExtractAudioModal(sourcePath, jobId, title) {
       toast('音频提取失败', e.message, 'error');
     }
   };
-  const mp3Btn = el('button', 'primary small', '♫ 提取 MP3 (320kbps · 适合进 Eagle)');
-  mp3Btn.onclick = () => trigger('mp3');
-  const wavBtn = el('button', 'ghost small', '♫ 提取 WAV (48kHz 24-bit · 适合进 PR/FCP)');
-  wavBtn.onclick = () => trigger('wav');
+
+  const grid = el('div', 'choice-grid');
+
+  const mp3Card = el('button', 'choice-card recommended');
+  mp3Card.type = 'button';
+  const mp3Head = el('div', 'choice-card-title');
+  mp3Head.append(el('span', '', '♫ MP3 · 320 kbps'), el('span', 'tag-pill red', '推荐'));
+  mp3Card.append(mp3Head, el('div', 'choice-card-sub', '体积小巧、兼容性最佳，适合直接入库正版 Eagle BGM 库。'));
+  mp3Card.onclick = () => trigger('mp3');
+
+  const wavCard = el('button', 'choice-card');
+  wavCard.type = 'button';
+  const wavHead = el('div', 'choice-card-title');
+  wavHead.append(el('span', '', '♫ WAV · 48 kHz'), el('span', 'tag-pill yellow', '无损'));
+  wavCard.append(wavHead, el('div', 'choice-card-sub', '24-bit 无损母带级音轨，适合直接拖进 PR / FCP / 剪映精剪。'));
+  wavCard.onclick = () => trigger('wav');
+
+  grid.append(mp3Card, wavCard);
+  box.append(grid);
+
   const cancelBtn = el('button', 'ghost small', '取消');
   cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
-  openGenericModal('提取视频纯音频', box, [cancelBtn, wavBtn, mp3Btn]);
+  openGenericModal('提取视频纯音频', box, [cancelBtn]);
 }
 
 async function pollMediaToolTasks() {
@@ -2675,24 +2702,103 @@ async function pollMediaToolTasks() {
 
 // ---------- GitHub Auto-Update Checker (macOS + Windows) ----------
 
-function openUpdateModal() {
-  const info = state.updateInfo;
-  if (!info) return;
-  const box = el('div', 'settings-box');
-  box.append(
-    el('div', 'muted small', `当前版本：v${info.currentVersion}  →  最新版本：v${info.latestVersion}`),
-    el('div', 'muted small', info.assetName ? `推荐下载文件：${info.assetName}` : '点击下方按钮直达 GitHub Releases 下载对应系统安装包')
-  );
-  if (info.notes) {
-    box.append(el('div', 'update-notes-box selectable', info.notes));
+async function openExternalWithFeedback(url, label = '页面') {
+  if (!url) {
+    toast('无法打开链接', '未获取到有效下载地址', 'error');
+    return;
   }
-  const dlBtn = el('button', 'primary small', state.platform === 'windows' ? '下载 Windows 新版安装包' : '下载 macOS 新版安装包');
-  dlBtn.onclick = () => { bridge?.openExternal(info.downloadUrl || info.releaseUrl); };
-  const pageBtn = el('button', 'ghost small', '打开发布页');
-  pageBtn.onclick = () => { bridge?.openExternal(info.releaseUrl); };
-  const closeBtn = el('button', 'ghost small', '稍后再说');
+  if (!bridge?.openExternal) {
+    window.open(url, '_blank', 'noopener');
+    toast(`已尝试打开${label}`, url, 'info');
+    return;
+  }
+  try {
+    const res = await bridge.openExternal(url);
+    if (res === true || res?.ok) {
+      toast(`已调用系统浏览器打开${label}`, '如未自动弹出下载，可点击「复制下载直链」手动粘贴到浏览器', 'success', 4800);
+    } else {
+      toast(`打开${label}失败`, (res?.detail || '系统未响应浏览器调用') + '，请改点「复制下载直链」', 'error', 5500);
+    }
+  } catch (e) {
+    toast(`打开${label}失败`, `${e?.message || e}，请改点「复制下载直链」`, 'error', 5500);
+  }
+}
+
+function openUpdateModal(overrideState = null) {
+  const info = overrideState || state.updateInfo;
+  const fallbackReleases = 'https://github.com/Mmmmarvin/Cutvault/releases';
+  const box = el('div', 'settings-box');
+  const closeBtn = el('button', 'ghost small', '关闭');
   closeBtn.onclick = () => { $('generic-backdrop').hidden = true; };
-  openGenericModal(`发现剪辑武器库新版 v${info.latestVersion}`, box, [closeBtn, pageBtn, dlBtn]);
+
+  if (!info || info.loading) {
+    box.append(
+      el('div', 'muted', '正在连接 GitHub Releases 检测最新版本，请稍候…'),
+      el('div', 'muted small', '仓库地址：https://github.com/Mmmmarvin/Cutvault/releases')
+    );
+    openGenericModal('检查软件更新', box, [closeBtn]);
+    return;
+  }
+
+  const retryBtn = el('button', 'ghost small', '↻ 重新检测');
+  retryBtn.onclick = () => checkForUpdates(true, true);
+
+  if (info.hasUpdate) {
+    const dlUrl = info.downloadUrl || info.releaseUrl || fallbackReleases;
+    const relUrl = info.releaseUrl || fallbackReleases;
+    const pubDate = info.publishedAt ? String(info.publishedAt).slice(0, 10) : '';
+    box.append(
+      el('div', 'cache-row-title', `当前版本 v${info.currentVersion}  →  最新版本 v${info.latestVersion}`),
+      el('div', 'muted small', (info.assetName ? `匹配当前系统安装包：${info.assetName}` : '支持 Windows / macOS 双端安装包') + (pubDate ? ` · 发布于 ${pubDate}` : '')),
+      el('div', 'path-line selectable', dlUrl)
+    );
+    if (info.notes) {
+      box.append(el('div', 'update-notes-box selectable', info.notes));
+    }
+    box.append(el('div', 'muted small', state.platform === 'windows'
+      ? '安装提示：下载完成后请先完全退出当前软件，再双击新版 .exe 覆盖安装（原有配置与历史记录自动保留）。'
+      : '安装提示：下载完成后打开 .dmg 将「剪辑武器库」拖入应用程序替换即可（原有配置与历史记录自动保留）。'));
+
+    const copyBtn = el('button', 'ghost small', '复制直链');
+    copyBtn.onclick = async () => {
+      if (await copyTextReliable(dlUrl)) toast('已复制新版下载直链', '可直接粘贴到浏览器或下载工具打开', 'success');
+      else toast('复制失败', '请手动选中上方链接复制', 'error');
+    };
+    const pageBtn = el('button', 'ghost small', '打开发布页');
+    pageBtn.onclick = () => openExternalWithFeedback(relUrl, ' GitHub 发布页');
+    const dlBtn = el('button', 'primary small', state.platform === 'windows' ? '下载 Windows 新版' : '下载 macOS 新版');
+    dlBtn.onclick = () => openExternalWithFeedback(dlUrl, '新版安装包下载');
+
+    openGenericModal(`发现剪辑武器库新版 v${info.latestVersion}`, box, [closeBtn, retryBtn, copyBtn, pageBtn, dlBtn]);
+    return;
+  }
+
+  if (info.checked) {
+    const relUrl = info.releaseUrl || fallbackReleases;
+    box.append(
+      el('div', 'cache-row-title', `当前已是最新版本 v${info.currentVersion}`),
+      el('div', 'muted small', '你当前的本地版本与 GitHub Releases 最新正式版保持一致，无需更新。')
+    );
+    const pageBtn = el('button', 'ghost small', '查看历史发布页');
+    pageBtn.onclick = () => openExternalWithFeedback(relUrl, ' GitHub 发布页');
+    openGenericModal('软件已是最新版本', box, [closeBtn, retryBtn, pageBtn]);
+    return;
+  }
+
+  // Network / GitHub API failure or offline state -> always show clear feedback
+  const relUrl = info.releaseUrl || fallbackReleases;
+  box.append(
+    el('div', 'err-box', info.error || '暂时无法连接到 GitHub 检查更新（可能是网络波动或当前网络未开启代理）。'),
+    el('div', 'muted small', '不影响任何本地功能使用；你也可以稍后重试，或直接打开/复制 GitHub Releases 页面手动检查。'),
+    el('div', 'path-line selectable', relUrl)
+  );
+  const copyBtn = el('button', 'ghost small', '复制发布页链接');
+  copyBtn.onclick = async () => {
+    if (await copyTextReliable(relUrl)) toast('已复制发布页地址', relUrl, 'success');
+  };
+  const pageBtn = el('button', 'primary small', '手动打开发布页');
+  pageBtn.onclick = () => openExternalWithFeedback(relUrl, ' GitHub 发布页');
+  openGenericModal('检查更新遇到网络问题', box, [closeBtn, copyBtn, retryBtn, pageBtn]);
 }
 
 function renderUpdateUI() {
@@ -2725,21 +2831,39 @@ function renderUpdateUI() {
   }
 }
 
-async function checkForUpdates(force = false) {
+async function checkForUpdates(force = false, showModalAlways = false) {
+  if (showModalAlways) {
+    openUpdateModal({ loading: true });
+  }
   try {
     state.updateInfo = await api(`cutvault/check-update?force=${force ? 'true' : 'false'}`);
     renderUpdateUI();
-    if (force) {
-      if (state.updateInfo.hasUpdate) openUpdateModal();
-      else if (state.updateInfo.checked) toast('已是最新版本', `当前版本 v${state.updateInfo.currentVersion}`, 'success');
-      else toast('检查更新失败', state.updateInfo.error || '网络不可达', 'warning');
+    if (force || showModalAlways) {
+      openUpdateModal(state.updateInfo);
     }
-  } catch {}
+  } catch (e) {
+    const errInfo = {
+      checked: false,
+      hasUpdate: false,
+      currentVersion: (document.querySelector('.status-ver')?.textContent || '').match(/\d+\.\d+\.\d+/)?.[0] || '2.1.1',
+      latestVersion: '',
+      releaseUrl: 'https://github.com/Mmmmarvin/Cutvault/releases',
+      error: `检查更新请求失败：${e?.message || e}`
+    };
+    state.updateInfo = errInfo;
+    renderUpdateUI();
+    if (force || showModalAlways) {
+      openUpdateModal(errInfo);
+    }
+  }
 }
 
-$('side-update-pill').onclick = openUpdateModal;
-$('set-check-update-btn').onclick = () => checkForUpdates(true);
-$('set-download-update-btn').onclick = openUpdateModal;
+$('side-update-pill').onclick = () => {
+  if (state.updateInfo) openUpdateModal(state.updateInfo);
+  else checkForUpdates(true, true);
+};
+$('set-check-update-btn').onclick = () => checkForUpdates(true, true);
+$('set-download-update-btn').onclick = () => openUpdateModal(state.updateInfo);
 
 // ---------- Polling & Bootstrap ----------
 

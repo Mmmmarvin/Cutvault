@@ -185,7 +185,7 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.1.1"
+        assert data["version"] == "2.1.2"
         assert data["prefs"]["onboardingWelcomeSeen"] is False
         assert data["prefs"]["onboardingSeenTabs"] == []
 
