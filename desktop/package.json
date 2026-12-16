@@ -1,6 +1,6 @@
 {
   "name": "cutvault-desktop",
-  "version": "2.0.4",
+  "version": "2.1.0",
   "description": "剪辑武器库 · CutVault Cross-Platform (macOS + Windows)",
   "main": "main.js",
   "private": true,

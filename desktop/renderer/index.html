@@ -19,45 +19,65 @@
         </div>
       </div>
 
-      <div class="nav-group">
-        <div class="nav-group-label">剪辑维护</div>
-        <button class="nav-item selected" data-tab="cache" type="button">
-          <span class="nav-icon">⛁</span>
-          <span class="nav-label">缓存清理</span>
-          <span class="nav-key">⌘1</span>
-        </button>
-        <button class="nav-item" data-tab="sounds" type="button">
-          <span class="nav-icon">≋</span>
-          <span class="nav-label">中文音效</span>
-          <span class="nav-key">⌘2</span>
-        </button>
-      </div>
+      <div class="nav-scroll">
+        <div class="nav-group">
+          <div class="nav-group-label">剪辑维护</div>
+          <button class="nav-item selected" data-tab="cache" type="button">
+            <span class="nav-icon">⛁</span>
+            <span class="nav-label">缓存清理</span>
+            <span class="nav-key">⌘1</span>
+          </button>
+          <button class="nav-item" data-tab="sounds" type="button">
+            <span class="nav-icon">≋</span>
+            <span class="nav-label">中文音效</span>
+            <span class="nav-key">⌘2</span>
+          </button>
+        </div>
 
-      <div class="nav-group">
-        <div class="nav-group-label">素材猎手</div>
-        <button class="nav-item" data-tab="download" type="button">
-          <span class="nav-icon">↓</span>
-          <span class="nav-label">视频下载</span>
-          <span class="nav-badge red" id="nav-dl-badge" hidden>0</span>
-        </button>
-        <button class="nav-item" data-tab="convert" type="button">
-          <span class="nav-icon">♫</span>
-          <span class="nav-label">NCM 转 MP3</span>
-          <span class="nav-badge yellow" id="nav-ncm-badge">BGM</span>
-        </button>
-        <button class="nav-item" data-tab="bgm" type="button">
-          <span class="nav-icon">✦</span>
-          <span class="nav-label">BGM 整理台</span>
-          <span class="nav-badge yellow">TAG</span>
-        </button>
-        <button class="nav-item" data-tab="history" type="button">
-          <span class="nav-icon">↺</span>
-          <span class="nav-label">文件历史</span>
-          <span class="nav-key">⌘6</span>
-        </button>
+        <div class="nav-group">
+          <div class="nav-group-label">品牌与建项</div>
+          <button class="nav-item" data-tab="brand" type="button">
+            <span class="nav-icon">◈</span>
+            <span class="nav-label">品牌规范</span>
+            <span class="nav-badge yellow">KIT</span>
+          </button>
+          <button class="nav-item" data-tab="project" type="button">
+            <span class="nav-icon">⊞</span>
+            <span class="nav-label">工程建项</span>
+            <span class="nav-badge lime">NEW</span>
+          </button>
+        </div>
+
+        <div class="nav-group">
+          <div class="nav-group-label">素材猎手</div>
+          <button class="nav-item" data-tab="download" type="button">
+            <span class="nav-icon">↓</span>
+            <span class="nav-label">视频下载</span>
+            <span class="nav-badge red" id="nav-dl-badge" hidden>0</span>
+          </button>
+          <button class="nav-item" data-tab="convert" type="button">
+            <span class="nav-icon">♫</span>
+            <span class="nav-label">NCM 转 MP3</span>
+            <span class="nav-badge yellow" id="nav-ncm-badge">BGM</span>
+          </button>
+          <button class="nav-item" data-tab="bgm" type="button">
+            <span class="nav-icon">✦</span>
+            <span class="nav-label">BGM 整理台</span>
+            <span class="nav-badge yellow">TAG</span>
+          </button>
+          <button class="nav-item" data-tab="history" type="button">
+            <span class="nav-icon">↺</span>
+            <span class="nav-label">文件历史</span>
+            <span class="nav-key">⌘6</span>
+          </button>
+        </div>
       </div>
 
       <div class="sidebar-bottom">
+        <button id="side-update-pill" class="update-pill" type="button" hidden>
+          <span class="dot yellow"></span>
+          <span id="side-update-text">发现新版</span>
+        </button>
         <button class="nav-item" data-tab="settings" type="button">
           <span class="nav-icon">⚙</span>
           <span class="nav-label">偏好与 Eagle</span>
@@ -372,6 +392,184 @@
         <div id="hist-jobs-list" class="scroll-panel"></div>
       </section>
 
+      <!-- 6.5 BRAND KIT (片头片尾 · 公司 LOGO · 品牌色卡 · 安全框/LUT/字体) -->
+      <section class="tab-view" id="view-brand" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">BRAND KIT · 固定资产与团队规范</div>
+            <h1>片头片尾、Logo 与规范，随拖随用。</h1>
+            <p class="subtitle">先绑定本地文件夹，后续搭建团队 NAS 后直接切换共享目录即可全员同步 · 配置文件自动存目录内</p>
+          </div>
+          <div class="btn-group">
+            <button id="brand-bind-btn" class="ghost small" type="button">切换本地 / NAS 目录</button>
+            <button id="brand-init-btn" class="ghost small" type="button" hidden>初始化标准子目录</button>
+            <button id="brand-open-dir-btn" class="ghost small" type="button" hidden>打开目录</button>
+            <button id="brand-import-btn" class="primary small" type="button" hidden>+ 导入资产</button>
+          </div>
+        </div>
+
+        <div id="brand-empty-state" class="drop-empty">
+          <div class="drop-icon">◈</div>
+          <h2>绑定你的品牌规范目录（支持本地目录或团队 NAS 共享盘）</h2>
+          <p class="subtitle">自动创建「01_片头片尾 / 02_公司Logo / 03_安全框与角标 / 04_调色LUT与模板 / 05_规范字体」及便携配置文件 brand-kit.json</p>
+          <div class="btn-group center">
+            <button id="brand-empty-init-btn" class="primary" type="button">选择文件夹并初始化标准结构</button>
+            <button id="brand-empty-bind-btn" class="ghost" type="button">直接绑定已有文件夹</button>
+          </div>
+        </div>
+
+        <div id="brand-workspace" class="brand-workspace" hidden>
+          <div class="brand-dir-bar">
+            <div class="brand-dir-info">
+              <span class="dot lime" id="brand-dir-dot"></span>
+              <span id="brand-dir-path" class="path-line selectable"></span>
+            </div>
+            <div class="btn-group">
+              <button id="brand-notes-btn" class="ghost small" type="button">字体与规范说明</button>
+              <button id="brand-refresh-btn" class="ghost small" type="button">↻ 刷新扫描</button>
+            </div>
+          </div>
+
+          <!-- Brand Color Swatches Bar -->
+          <div class="brand-colors-bar">
+            <div class="brand-colors-head">
+              <span class="eyebrow">BRAND COLORS · 点击色卡复制 HEX</span>
+              <button id="brand-add-color-btn" class="ghost small" type="button">+ 添加品牌色</button>
+            </div>
+            <div id="brand-colors-list" class="brand-colors-list"></div>
+          </div>
+
+          <!-- Filter & Backdrop Controls -->
+          <div class="filter-bar">
+            <div class="filter-row">
+              <div id="brand-cat-pills" class="pill-group">
+                <button class="filter-pill selected" data-cat="all" type="button">全部资产</button>
+                <button class="filter-pill" data-cat="video" type="button">片头片尾</button>
+                <button class="filter-pill" data-cat="logo" type="button">公司 Logo</button>
+                <button class="filter-pill" data-cat="overlay" type="button">安全框 · LUT · 模板</button>
+                <button class="filter-pill" data-cat="font" type="button">规范字体</button>
+              </div>
+              <div class="btn-group">
+                <select id="brand-aspect-select" aria-label="画幅筛选">
+                  <option value="all">全部画幅</option>
+                  <option value="16:9 横屏">16:9 横屏</option>
+                  <option value="9:16 竖屏">9:16 竖屏</option>
+                  <option value="1:1 方形">1:1 方形</option>
+                  <option value="4:5 竖版">4:5 竖版</option>
+                </select>
+                <div id="brand-bg-seg" class="segmented" title="切换透明 Logo / 包装的预览底色">
+                  <button data-bg="checker" class="selected" type="button">透明格</button>
+                  <button data-bg="dark" type="button">黑底</button>
+                  <button data-bg="light" type="button">白底</button>
+                </div>
+                <input id="brand-search" class="search-input" type="search" placeholder="搜索文件名、目录或备注…">
+              </div>
+            </div>
+          </div>
+
+          <div id="brand-asset-grid" class="brand-grid scroll-panel"></div>
+        </div>
+      </section>
+
+      <!-- 6.6 PROJECT SCAFFOLD (自定义一键标准工程目录) -->
+      <section class="tab-view" id="view-project" hidden>
+        <div class="page-head">
+          <div>
+            <div class="eyebrow">PROJECT SCAFFOLDING · 自定义标准工程目录</div>
+            <h1>一键建项，规范目录不脱机。</h1>
+            <p class="subtitle">内置多套剪辑方案且支持按个人/团队习惯自由增删层级 · 可顺手复制空白工程或品牌片尾进指定子目录</p>
+          </div>
+          <div class="btn-group">
+            <button id="proj-export-btn" class="ghost small" type="button">导出方案 JSON</button>
+            <button id="proj-import-btn" class="ghost small" type="button">导入方案 JSON</button>
+          </div>
+        </div>
+
+        <div class="project-split">
+          <div class="glass-panel project-left">
+            <div class="panel-head">
+              <h2>1. 新建项目配置</h2>
+              <span class="tag-pill yellow" id="proj-final-preview">等待输入项目名</span>
+            </div>
+
+            <div class="field-row">
+              <label>项目名称</label>
+              <input id="proj-name-input" class="text-input" type="text" placeholder="例如：Lexar_新品发布TVC">
+            </div>
+
+            <div class="field-row">
+              <label>日期前缀</label>
+              <div id="proj-date-seg" class="segmented">
+                <button data-prefix="compact" class="selected" type="button">20261216_</button>
+                <button data-prefix="dashed" type="button">2026-12-16_</button>
+                <button data-prefix="none" type="button">不加日期</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label>存放位置</label>
+              <input id="proj-parent-input" class="text-input" type="text" placeholder="选择新项目要创建在哪个磁盘目录">
+              <button id="proj-choose-parent" class="ghost small" type="button">浏览…</button>
+            </div>
+
+            <div class="settings-box">
+              <div class="panel-head">
+                <h3>顺手复制启动模板（可选）</h3>
+                <button id="proj-clear-starter" class="link-btn" type="button">清空</button>
+              </div>
+              <p class="muted small">可绑定一个空白 PR/剪映模板工程，或品牌规范的片尾目录；建项时自动复制进下面指定的子文件夹。</p>
+              <div class="field-row">
+                <label>源模板</label>
+                <input id="proj-starter-source" class="text-input" type="text" placeholder="留空则仅建空目录">
+                <button id="proj-pick-starter-file" class="ghost small" type="button">选文件</button>
+                <button id="proj-pick-starter-dir" class="ghost small" type="button">选目录</button>
+              </div>
+              <div class="field-row">
+                <label>放到子目录</label>
+                <input id="proj-starter-target" class="text-input" type="text" placeholder="例如：04_工程文件/PR">
+              </div>
+            </div>
+
+            <div class="panel-foot">
+              <span class="muted small" id="proj-last-result">选择目录并点击生成</span>
+              <div class="btn-group">
+                <button id="proj-open-created" class="ghost small" type="button" hidden>打开新工程目录</button>
+                <button id="proj-create-btn" class="primary" type="button">⚡ 一键生成工程目录</button>
+              </div>
+            </div>
+          </div>
+
+          <div class="glass-panel project-right">
+            <div class="panel-head">
+              <h2>2. 自定义目录树方案</h2>
+              <div class="btn-group">
+                <select id="proj-preset-select" aria-label="目录树方案"></select>
+                <button id="proj-new-preset" class="ghost small" type="button">+ 新建</button>
+                <button id="proj-save-preset" class="primary small" type="button">保存修改</button>
+                <button id="proj-del-preset" class="ghost small danger-text" type="button">删除</button>
+              </div>
+            </div>
+
+            <div class="field-row">
+              <label>方案名称</label>
+              <input id="proj-preset-name" class="text-input" type="text" placeholder="方案名称">
+              <input id="proj-preset-desc" class="text-input" type="text" placeholder="简短用途说明">
+            </div>
+
+            <div class="project-tree-editor-grid">
+              <div class="tree-edit-col">
+                <div class="muted small">目录清单（每行一条，用 <code>/</code> 表示多级子目录，可随时增删改）</div>
+                <textarea id="proj-folders-textarea" class="proj-textarea" spellcheck="false"></textarea>
+              </div>
+              <div class="tree-preview-col">
+                <div class="muted small">实时目录树预览</div>
+                <div id="proj-tree-preview" class="proj-tree-preview"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
       <!-- 7. SETTINGS & EAGLE -->
       <section class="tab-view" id="view-settings" hidden>
         <div class="page-head">
@@ -454,6 +652,20 @@
               <button id="set-clear-sessions" class="ghost small danger-text" type="button">清除本次会话 Cookie</button>
             </div>
           </div>
+
+          <div class="glass-panel">
+            <div class="panel-head">
+              <div class="heading-left">
+                <h2>软件版本与 GitHub 自动更新</h2>
+                <span class="tag-pill gray" id="set-update-badge">检测中…</span>
+              </div>
+              <div class="btn-group">
+                <button id="set-check-update-btn" class="ghost small" type="button">↻ 立即检查更新</button>
+                <button id="set-download-update-btn" class="primary small" type="button" hidden>前往下载新版</button>
+              </div>
+            </div>
+            <p class="muted small" id="set-update-desc">启动时静默检测 GitHub Releases（Mmmmarvin/Cutvault）最新版本，支持 Windows 与 macOS 双端同步更新。</p>
+          </div>
         </div>
       </section>
 
@@ -489,19 +701,19 @@
       <div class="welcome-body">
         <div class="welcome-grid">
           <div class="welcome-card">
-            <div class="welcome-step">01 · 剪辑维护</div>
-            <h3>缓存清理 + 中文音效</h3>
-            <p>一键扫描 Final Cut Pro、Premiere Pro、剪映专业版可安全释放的渲染缓存（绝不动原片与工程）；音效库完整保留原文件夹层级，支持拼音检索与直接拖入时间线。</p>
+            <div class="welcome-step">01 · 剪辑维护与规范</div>
+            <h3>缓存清理 · 音效 · 品牌规范 · 工程建项</h3>
+            <p>一键安全清理 FCP/PR/剪映缓存；保留完整层级的中英文音效库；集中管理公司片头片尾、Logo（黑白/棋盘底预览）与品牌色卡，并支持自定义标准工程目录树一键建项。</p>
           </div>
           <div class="welcome-card">
-            <div class="welcome-step">02 · 素材猎手</div>
-            <h3>社媒视频下载 + NCM + BGM 整理</h3>
-            <p>支持主流社媒视频解析并按平台分组归类（右上角弹出独立下载队列）；网易云 NCM 离线转 MP3；散落 PremiumBeat 音乐拖入自动识别 Mood/Genre/BPM。</p>
+            <div class="welcome-step">02 · 素材猎手与格式救急</div>
+            <h3>社媒下载 · 转剪辑 MP4 · 提取音频 · BGM 整理</h3>
+            <p>多平台视频按来源分组管理，内置 FFmpeg 一键转剪辑友好 H.264 MP4 与提取 MP3/WAV 音轨；支持网易云 NCM 离线转换与散落 PremiumBeat BGM 自动打标。</p>
           </div>
           <div class="welcome-card">
-            <div class="welcome-step">03 · 资产沉淀</div>
-            <h3>正版 Eagle 4.0 一键直连</h3>
-            <p>前往「偏好与 Eagle」选定唯一 BGM 文件夹后，NCM 转换与 BGM 整理台均可一键/自动入库 Eagle 并附加标准多维标签，剪片时按标签秒筛。</p>
+            <div class="welcome-step">03 · 团队协同与资产沉淀</div>
+            <h3>正版 Eagle 4.0 + NAS 预留 + 自动更新</h3>
+            <p>直连正版 Eagle 一键入库打标；品牌规范支持先绑本地、后续无缝切换团队 NAS 共享盘；自动检测 GitHub 新版本提醒，Mac 与 Windows 团队成员始终保持同步。</p>
           </div>
         </div>
         <div class="welcome-tip-bar">

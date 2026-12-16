@@ -605,6 +605,12 @@ ipcMain.handle('cutvault:readClipboard', async event => {
   };
 });
 
+ipcMain.handle('cutvault:copyText', async (event, text) => {
+  if (!isTrustedSender(event) || typeof text !== 'string') return false;
+  clipboard.writeText(text);
+  return true;
+});
+
 ipcMain.handle('cutvault:copyFilePaths', async (event, payload) => {
   if (!isTrustedSender(event) || !payload) return { ok: false, detail: '未授权或缺少文件路径' };
   const rawPaths = Array.isArray(payload) ? payload : (Array.isArray(payload.paths) ? payload.paths : []);

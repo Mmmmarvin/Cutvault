@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('cutvaultBridge', {
   revealInFolder: (filePath, fallbackDir) => ipcRenderer.invoke('cutvault:revealInFolder', { filePath, fallbackDir }),
   openExternal: url => ipcRenderer.invoke('cutvault:openExternal', url),
   readClipboard: () => ipcRenderer.invoke('cutvault:readClipboard'),
+  copyText: text => ipcRenderer.invoke('cutvault:copyText', text),
   copyFilePaths: (paths, fallbackDir) => ipcRenderer.invoke('cutvault:copyFilePaths', { paths, fallbackDir }),
   startDrag: filePath => ipcRenderer.send('cutvault:startDrag', filePath),
   importCookieFile: payload => ipcRenderer.invoke('cutvault:importCookieFile', payload),

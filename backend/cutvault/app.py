@@ -23,11 +23,15 @@ from medialink.server import create_app as create_medialink_app
 
 from . import __version__
 from .bgm_organizer import build_tags, scan_bgm_inputs
+from .brand_kit import BrandKitService
 from .cache_cleaner import CacheCleanerService
 from .eagle_client import EagleClient, parse_tags
+from .media_tools import MediaToolService, scan_derived_files
 from .paths import cutdesk_data_dir, default_download_dir, medialink_data_dir, platform_name
 from .prefs import PreferencesStore
+from .project_scaffold import create_project_scaffold, normalize_folder_lines
 from .sound_library import AUDIO_EXTENSIONS, SoundLibraryService
+from .update_checker import UpdateChecker
 from .win_clipboard import copy_files_to_windows_clipboard
 
 
@@ -95,6 +99,49 @@ class CopyFilesInput(BaseModel):
     paths: list[str] = Field(min_length=1, max_length=200)
 
 
+class BrandKitBindInput(BaseModel):
+    root: str = Field(min_length=1, max_length=4096)
+    init_structure: bool = False
+
+
+class BrandKitManifestInput(BaseModel):
+    brandName: str | None = None
+    colors: list[dict[str, Any]] | None = None
+    fontGuidelines: str | None = None
+    usageNotes: str | None = None
+    assetNotes: dict[str, Any] | None = None
+
+
+class BrandKitImportInput(BaseModel):
+    subfolder: str = Field(min_length=1, max_length=200)
+    paths: list[str] = Field(min_length=1, max_length=100)
+
+
+class ProjectPresetsSaveInput(BaseModel):
+    presets: list[dict[str, Any]] = Field(min_length=1, max_length=50)
+
+
+class ProjectCreateInput(BaseModel):
+    parent_dir: str = Field(min_length=1, max_length=4096)
+    project_name: str = Field(min_length=1, max_length=200)
+    folders: list[str] | str
+    date_prefix: str = "compact"
+    preset_id: str = ""
+    starter_source: str = ""
+    starter_target: str = ""
+
+
+class MediaTranscodeInput(BaseModel):
+    source_path: str = Field(min_length=1, max_length=4096)
+    job_id: str = ""
+
+
+class MediaExtractAudioInput(BaseModel):
+    source_path: str = Field(min_length=1, max_length=4096)
+    fmt: str = "mp3"
+    job_id: str = ""
+
+
 def create_cutvault_app(
     token: str,
     medialink_dir: str | Path | None = None,
@@ -123,6 +170,9 @@ def create_cutvault_app(
     cleaner = CacheCleanerService(cd_dir)
     sounds = SoundLibraryService()
     eagle = EagleClient()
+    brand_kit = BrandKitService()
+    media_tools = MediaToolService()
+    updater = UpdateChecker()
     allowed_bgm_audio: set[str] = set()
 
     app.state.cutvault_prefs = prefs
@@ -336,6 +386,170 @@ def create_cutvault_app(
             raise HTTPException(400, detail or "写入剪贴板失败")
         return {"ok": True, "count": len(body.paths)}
 
+    # ---------- GitHub Releases Auto-Update Check ----------
+
+    @app.get("/api/cutvault/check-update")
+    def check_update(force: bool = Query(default=False)):
+        return updater.check(__version__, platform_name(), force=force)
+
+    # ---------- Brand Kit (品牌规范 / 固定件 · 本地 & 团队 NAS) ----------
+
+    @app.get("/api/brand-kit")
+    def get_brand_kit():
+        return brand_kit.scan(prefs.get("brandKitRoot", ""))
+
+    @app.post("/api/brand-kit/bind")
+    def bind_brand_kit(body: BrandKitBindInput):
+        root = Path(body.root).expanduser().resolve()
+        if not root.exists():
+            if body.init_structure:
+                root.mkdir(parents=True, exist_ok=True)
+            else:
+                raise HTTPException(400, "所选品牌规范目录不存在")
+        if not root.is_dir():
+            raise HTTPException(400, "请选择文件夹而非单个文件")
+        if body.init_structure:
+            brand_kit.init_default_structure(str(root))
+        prefs.update({"brandKitRoot": str(root)})
+        return brand_kit.scan(str(root))
+
+    @app.post("/api/brand-kit/init")
+    def init_brand_kit():
+        root_str = prefs.get("brandKitRoot", "")
+        if not root_str:
+            raise HTTPException(400, "请先绑定品牌规范目录")
+        try:
+            res = brand_kit.init_default_structure(root_str)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**res, "snapshot": brand_kit.scan(root_str)}
+
+    @app.put("/api/brand-kit/manifest")
+    def save_brand_manifest(body: BrandKitManifestInput):
+        root_str = prefs.get("brandKitRoot", "")
+        if not root_str:
+            raise HTTPException(400, "请先绑定品牌规范目录")
+        patch = {k: v for k, v in body.model_dump().items() if v is not None}
+        try:
+            manifest = brand_kit.save_manifest(root_str, patch)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"manifest": manifest}
+
+    @app.post("/api/brand-kit/import")
+    def import_brand_assets(body: BrandKitImportInput):
+        root_str = prefs.get("brandKitRoot", "")
+        if not root_str:
+            raise HTTPException(400, "请先绑定品牌规范目录")
+        try:
+            res = brand_kit.import_assets(root_str, body.subfolder, body.paths)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {**res, "snapshot": brand_kit.scan(root_str)}
+
+    @app.get("/media/brand")
+    def stream_brand_asset(path: str = Query(...), t: str = Query(...)):
+        if not hmac.compare_digest(t, token):
+            raise HTTPException(401, "未授权访问品牌规范预览流")
+        root_str = prefs.get("brandKitRoot", "")
+        if not root_str:
+            raise HTTPException(403, "未绑定品牌规范目录")
+        root = Path(root_str).expanduser().resolve()
+        target = Path(path).expanduser().resolve()
+        try:
+            target.relative_to(root)
+        except ValueError as exc:
+            raise HTTPException(403, "仅允许预览当前品牌规范目录内的资产") from exc
+        if not target.is_file():
+            raise HTTPException(404, "资产文件不存在")
+        mime, _ = mimetypes.guess_type(str(target))
+        return FileResponse(target, media_type=mime or "application/octet-stream")
+
+    # ---------- Project Folder Scaffolding (自定义标准工程目录) ----------
+
+    @app.get("/api/projects/presets")
+    def get_project_presets():
+        return {
+            "presets": prefs.get("projectPresets", []),
+            "lastParentDir": prefs.get("lastProjectParentDir", ""),
+            "lastPresetId": prefs.get("lastProjectPresetId", "tvc-standard"),
+            "datePrefix": prefs.get("projectDatePrefix", "compact"),
+            "starterSource": prefs.get("projectStarterSource", ""),
+            "starterTarget": prefs.get("projectStarterTarget", "04_工程文件/PR"),
+        }
+
+    @app.put("/api/projects/presets")
+    def save_project_presets(body: ProjectPresetsSaveInput):
+        cleaned: list[dict[str, Any]] = []
+        seen_ids: set[str] = set()
+        for idx, item in enumerate(body.presets):
+            pid = str(item.get("id") or f"custom-{idx}").strip()[:60]
+            if not pid or pid in seen_ids:
+                pid = f"custom-{idx}-{len(cleaned)}"
+            seen_ids.add(pid)
+            name = str(item.get("name") or f"自定义方案 {idx + 1}").strip()[:60]
+            desc = str(item.get("description") or "").strip()[:200]
+            try:
+                folders = normalize_folder_lines(item.get("folders") or [])
+            except ValueError as exc:
+                raise HTTPException(400, f"方案「{name}」目录不合法：{exc}") from exc
+            cleaned.append({"id": pid, "name": name, "description": desc, "folders": folders})
+        updated = prefs.update({"projectPresets": cleaned})
+        return {"presets": updated["projectPresets"]}
+
+    @app.post("/api/projects/create")
+    def create_project(body: ProjectCreateInput):
+        try:
+            res = create_project_scaffold(
+                parent_dir=body.parent_dir,
+                project_name=body.project_name,
+                folder_lines=body.folders,
+                date_prefix=body.date_prefix,
+                starter_source=body.starter_source,
+                starter_target_subfolder=body.starter_target,
+            )
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        prefs.update({
+            "lastProjectParentDir": str(Path(body.parent_dir).expanduser().resolve()),
+            "lastProjectPresetId": body.preset_id or prefs.get("lastProjectPresetId", "tvc-standard"),
+            "projectDatePrefix": body.date_prefix,
+            "projectStarterSource": body.starter_source,
+            "projectStarterTarget": body.starter_target,
+        })
+        return res
+
+    # ---------- FFmpeg Video Prep (转剪辑友好 MP4 / 提取纯音频) ----------
+
+    @app.get("/api/media-tools/tasks")
+    def list_media_tool_tasks():
+        derived_by_job: dict[str, list[dict[str, Any]]] = {}
+        try:
+            for job in app.state.store.all():
+                if job.get("kind") == "download" and job.get("status") == "completed" and job.get("files"):
+                    derived = scan_derived_files(job["files"][0])
+                    if derived:
+                        derived_by_job[job["id"]] = derived
+        except Exception:
+            pass
+        return {"tasks": media_tools.list_tasks(), "derivedByJob": derived_by_job}
+
+    @app.post("/api/media-tools/transcode-mp4")
+    def transcode_video_mp4(body: MediaTranscodeInput):
+        try:
+            task = media_tools.submit_transcode_mp4(body.source_path, body.job_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"task": task}
+
+    @app.post("/api/media-tools/extract-audio")
+    def extract_video_audio(body: MediaExtractAudioInput):
+        try:
+            task = media_tools.submit_extract_audio(body.source_path, body.fmt, body.job_id)
+        except ValueError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"task": task}
+
     # ---------- Safe Local Audio Streaming (for HTML5 <audio> playback) ----------
 
     @app.get("/media/audio")
@@ -392,7 +606,11 @@ def _is_allowed_audio(norm_path: str, sounds: SoundLibraryService, bgm_set: set[
     try:
         for job in store.all():
             for fp in job.get("files") or []:
-                if str(Path(fp).resolve()) == norm_path:
+                fp_resolved = Path(fp).resolve()
+                if str(fp_resolved) == norm_path:
+                    return True
+                # Also allow sibling extracted audio files (_音频.mp3 / _音频.wav)
+                if p.parent == fp_resolved.parent and p.name.startswith(fp_resolved.stem + "_音频."):
                     return True
     except Exception:
         pass

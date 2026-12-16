@@ -8,6 +8,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from .project_scaffold import DEFAULT_PROJECT_PRESETS
+
 DEFAULTS: dict[str, Any] = {
     "libraryRoots": [],
     "soundRoots": [],
@@ -31,6 +33,14 @@ DEFAULTS: dict[str, Any] = {
     "bgmTagStyle": "中文简洁",
     "onboardingWelcomeSeen": False,
     "onboardingSeenTabs": [],
+    "brandKitRoot": "",
+    "brandKitPreviewBg": "checker",
+    "projectPresets": [dict(p, folders=list(p["folders"])) for p in DEFAULT_PROJECT_PRESETS],
+    "lastProjectParentDir": "",
+    "lastProjectPresetId": "tvc-standard",
+    "projectDatePrefix": "compact",
+    "projectStarterSource": "",
+    "projectStarterTarget": "04_工程文件/PR",
 }
 
 
@@ -39,7 +49,7 @@ class PreferencesStore:
         self.data_dir = Path(data_dir)
         self.path = self.data_dir / "preferences.json"
         self.lock = threading.RLock()
-        self._data: dict[str, Any] = dict(DEFAULTS)
+        self._data: dict[str, Any] = json.loads(json.dumps(DEFAULTS))
         self.readable = True
         self._load()
 
@@ -49,12 +59,14 @@ class PreferencesStore:
         try:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
             if isinstance(raw, dict):
-                merged = dict(DEFAULTS)
+                merged = json.loads(json.dumps(DEFAULTS))
                 merged.update(raw)
                 # Ensure list types stay lists
                 for list_key in ("libraryRoots", "soundRoots", "favorites", "recentSounds", "eagleImportedJobIDs", "eagleImportedAudioPaths", "onboardingSeenTabs"):
                     val = merged.get(list_key)
                     merged[list_key] = list(val) if isinstance(val, list) else []
+                if not isinstance(merged.get("projectPresets"), list) or not merged.get("projectPresets"):
+                    merged["projectPresets"] = json.loads(json.dumps(DEFAULT_PROJECT_PRESETS))
                 if not isinstance(merged.get("overrides"), dict):
                     merged["overrides"] = {}
                 self._data = merged

@@ -70,7 +70,26 @@ const state = {
   // Audio player
   playingPath: '',
   playingTitle: '',
-  playingSoundId: null
+  playingSoundId: null,
+
+  // Brand Kit
+  brand: null,
+  brandCat: 'all',
+  brandAspect: 'all',
+  brandSearch: '',
+  brandPreviewBg: 'checker',
+
+  // Project Scaffolding
+  projectPresets: [],
+  activePresetId: 'tvc-standard',
+  projectDatePrefix: 'compact',
+  lastCreatedProjectRoot: '',
+
+  // FFmpeg Video Prep & Auto Update
+  mediaToolTasks: [],
+  derivedByJob: {},
+  notifiedToolTasks: new Set(),
+  updateInfo: null
 };
 
 const PLATFORM_ORDER = ['YouTube', '抖音', '小红书', 'Bilibili', 'TikTok', 'Instagram', 'X', 'Facebook', '淘宝/天猫', '京东', '亚马逊', 'NCM → MP3'];
@@ -93,6 +112,22 @@ const TAB_GUIDES = {
       '点右上角「+ 添加音效文件夹」（Mac 也可一键添加「内置音效」），左侧自动完整保留你原本的多级子目录结构。',
       '顶部搜索框支持中文、英文、拼音和文件夹名（如 clicks / whoosh / 敲门）；右侧下拉可按智能识别的中文类别筛选。',
       '按空格键快速试听、点击右侧红金波形任意位置跳转进度；按住任意音效行可直接拖进 Final Cut / Premiere / 剪映时间线。'
+    ]
+  },
+  brand: {
+    title: '品牌规范 · 固定片头片尾、Logo 与品牌色卡统一随取',
+    steps: [
+      '先绑定一个本地品牌目录（后续搭建团队 NAS 后，只需把该目录移到 NAS 共享盘并点「切换本地 / NAS 目录」即可全员同步）。',
+      '点击顶部「品牌色卡」直接复制 #HEX 或 RGB 色值；切换到「黑底 / 白底 / 透明格」即可清晰预览任意深浅色透明 Logo。',
+      '片头片尾自动识别 16:9 / 9:16 画幅、帧率与透明通道，卡片可直接点击预览、复制文件或按住拖进剪辑时间线。'
+    ]
+  },
+  project: {
+    title: '工程建项 · 自定义标准剪辑目录树，一键防脱机',
+    steps: [
+      '在右侧选择内置方案或直接增删修改每一行子目录（用 / 表示多级嵌套），点「保存修改」或「+ 新建」成你的专属模板。',
+      '在左侧填入项目名、选择日期前缀与存放磁盘；还可顺手绑定空白 PR 工程或品牌片尾文件夹，建项时自动复制进去。',
+      '点「⚡ 一键生成工程目录」秒建整套结构，还可点右上角「导出方案 JSON」发给团队成员一键导入共用。'
     ]
   },
   download: {
@@ -372,6 +407,12 @@ function switchTab(tab) {
   maybeShowTabGuide(tab, false);
   if (tab === 'sounds' && !state.soundItems.length && (state.prefs.soundRoots || []).length) {
     indexAndLoadSounds();
+  }
+  if (tab === 'brand') {
+    loadBrandKit();
+  }
+  if (tab === 'project') {
+    loadProjectPresets();
   }
   if (tab === 'settings') {
     refreshEagleStatus();
@@ -1121,6 +1162,27 @@ function buildJobCard(j) {
       };
       actions.append(cp, rev);
     }
+
+    if (j.kind === 'download') {
+      const mp4Btn = el('button', 'ghost small', '转剪辑 MP4');
+      mp4Btn.title = '使用内置 FFmpeg 转为恒定帧率 H.264 / AAC MP4，直进 FCP / PR / 剪映不报错';
+      mp4Btn.onclick = async () => {
+        try {
+          const r = await api('media-tools/transcode-mp4', 'POST', { source_path: first, job_id: j.id });
+          if (r.task?.reused) toast('已复用剪辑友好 MP4', r.task.outputPath.split(/[\\/]/).pop(), 'success');
+          else toast('开始转换剪辑友好 MP4', '正在后台转为恒定帧率 H.264/AAC…', 'info');
+          await pollMediaToolTasks();
+          renderMediaViews();
+        } catch (e) {
+          toast('转换失败', e.message, 'error');
+        }
+      };
+
+      const audBtn = el('button', 'ghost small', '提取纯音频');
+      audBtn.title = '从视频中快速提取高品质 MP3 (320k) 或 WAV (48kHz) 音轨';
+      audBtn.onclick = () => openExtractAudioModal(first, j.id, m.title || '');
+      actions.append(mp4Btn, audBtn);
+    }
   }
 
   body.append(el('div', 'path-line selectable', (isAudio ? '源文件：' : '链接：') + j.url));
@@ -1128,6 +1190,70 @@ function buildJobCard(j) {
     const actWrap = el('div', 'toolbar-row');
     actWrap.append(actions);
     body.append(actWrap);
+  }
+
+  // Active FFmpeg prep tasks + derived sibling outputs for this video job
+  if (j.kind === 'download') {
+    const activeTasks = (state.mediaToolTasks || []).filter(t => (t.jobId === j.id || t.sourcePath === j.files?.[0]) && t.status === 'running');
+    const failedTasks = (state.mediaToolTasks || []).filter(t => (t.jobId === j.id || t.sourcePath === j.files?.[0]) && t.status === 'failed');
+    const derived = state.derivedByJob?.[j.id] || [];
+    if (activeTasks.length || derived.length) {
+      const strip = el('div', 'derived-strip');
+      for (const t of activeTasks) {
+        const row = el('div', 'derived-row');
+        row.append(
+          el('span', 'tag-pill yellow', `${t.label} · ${t.progress || 0}%`),
+          el('span', 'muted small', 'FFmpeg 后台处理中…')
+        );
+        strip.append(row);
+      }
+      for (const d of derived) {
+        const row = el('div', 'derived-row');
+        const meta = el('div', 'derived-meta');
+        meta.append(
+          el('span', 'tag-pill', d.label),
+          el('span', 'muted small', fmtBytes(d.sizeBytes))
+        );
+        const dActs = el('div', 'btn-group');
+        if (d.kind.startsWith('audio_')) {
+          const playingD = state.playingPath === d.path && !audioEl.paused;
+          const pBtn = el('button', 'play-btn small' + (playingD ? ' playing' : ''), playingD ? '⏸' : '▶ 试听');
+          pBtn.onclick = () => playAudioFile(d.path, d.fileName);
+          dActs.append(pBtn);
+          const eBtn = el('button', 'eagle-btn small', '✦ 入 Eagle');
+          eBtn.onclick = () => sendSingleItemToEagle({
+            file_path: d.path,
+            name: (m.title || d.fileName) + ' (提取音频)',
+            website: m.webpage_url || j.url || '',
+            tags: ['BGM', '视频提取', j.platform || ''],
+            folder_id: state.prefs.eagleBGMFolderId || '',
+            annotation: `由剪辑武器库从 ${j.platform || '视频'} 提取`,
+            kind: 'bgm'
+          });
+          dActs.append(eBtn);
+        }
+        if (bridge) {
+          const cBtn = el('button', 'ghost small', '复制');
+          cBtn.onclick = async () => {
+            const res = await bridge.copyFilePaths([d.path], j.directory);
+            if (res === true || res?.ok) toast('已复制衍生文件', d.fileName, 'success');
+            else toast('复制失败', res?.detail || '', 'error');
+          };
+          const rBtn = el('button', 'ghost small', '定位');
+          rBtn.onclick = async () => {
+            const res = await bridge.revealInFolder(d.path, j.directory);
+            if (res && res !== true && !res.ok) toast('定位失败', res.detail || '', 'warning');
+          };
+          dActs.append(cBtn, rBtn);
+        }
+        row.append(meta, dActs);
+        strip.append(row);
+      }
+      body.append(strip);
+    }
+    for (const ft of failedTasks.slice(0, 1)) {
+      body.append(el('div', 'err-box', `${ft.label}失败：${ft.error}`));
+    }
   }
   if (j.error) body.append(el('div', 'err-box', j.error));
   if (j.warning) {
@@ -1856,11 +1982,748 @@ $('set-clear-sessions').onclick = async () => {
   }
 };
 
+// ---------- 6.5 BRAND KIT (片头片尾 · 公司 LOGO · 品牌色卡 · 本地/NAS) ----------
+
+async function copyTextReliable(text) {
+  if (bridge?.copyText) {
+    const ok = await bridge.copyText(String(text));
+    if (ok) return true;
+  }
+  try {
+    await navigator.clipboard.writeText(String(text));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function makeColorCanvas(hex) {
+  const c = document.createElement('canvas');
+  c.className = 'swatch-chip';
+  c.width = 56;
+  c.height = 56;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = /^#[0-9a-fA-F]{6}$/.test(hex || '') ? hex : '#FF2A3C';
+  ctx.fillRect(0, 0, 56, 56);
+  return c;
+}
+
+async function loadBrandKit() {
+  try {
+    state.brand = await api('brand-kit');
+    renderBrandKit();
+  } catch (e) {
+    toast('加载品牌规范失败', e.message, 'error');
+  }
+}
+
+async function bindBrandKitDir(initStructure) {
+  if (!bridge) return;
+  const picked = await bridge.chooseDialog({
+    title: initStructure ? '选择品牌规范文件夹（将自动建立 5 大标准子目录）' : '选择已有本地或 NAS 品牌规范目录',
+    properties: ['openDirectory', 'createDirectory']
+  });
+  if (!picked || !picked[0]) return;
+  try {
+    state.brand = await api('brand-kit/bind', 'POST', { root: picked[0], init_structure: Boolean(initStructure) });
+    state.prefs.brandKitRoot = state.brand.root;
+    renderBrandKit();
+    toast('品牌规范目录已绑定', state.brand.root, 'success');
+  } catch (e) {
+    toast('绑定目录失败', e.message, 'error');
+  }
+}
+
+function openBrandColorModal(existingColor = null) {
+  const box = el('div', 'settings-box');
+  const nameIn = el('input', 'text-input');
+  nameIn.type = 'text';
+  nameIn.placeholder = '例如：品牌主红 / 字幕亮黄';
+  nameIn.value = existingColor?.name || '';
+
+  const hexRow = el('div', 'field-row');
+  const picker = el('input');
+  picker.type = 'color';
+  picker.value = existingColor?.hex || '#FF2A3C';
+  const hexIn = el('input', 'text-input');
+  hexIn.type = 'text';
+  hexIn.placeholder = '#FF2A3C';
+  hexIn.value = existingColor?.hex || '#FF2A3C';
+  picker.oninput = () => { hexIn.value = picker.value.toUpperCase(); };
+  hexIn.oninput = () => {
+    if (/^#[0-9a-fA-F]{6}$/.test(hexIn.value.trim())) picker.value = hexIn.value.trim();
+  };
+  hexRow.append(el('label', '', '色值 HEX'), picker, hexIn);
+
+  const noteIn = el('input', 'text-input');
+  noteIn.type = 'text';
+  noteIn.placeholder = '使用场景备注（例如：主标题 / 渐变高光）';
+  noteIn.value = existingColor?.note || '';
+
+  const r1 = el('div', 'field-row'); r1.append(el('label', '', '色卡名称'), nameIn);
+  const r3 = el('div', 'field-row'); r3.append(el('label', '', '用途备注'), noteIn);
+  box.append(r1, hexRow, r3);
+
+  const saveBtn = el('button', 'primary small', '保存色卡');
+  saveBtn.onclick = async () => {
+    const colors = [...(state.brand?.manifest?.colors || [])];
+    const item = {
+      id: existingColor?.id || ('color-' + Date.now()),
+      name: nameIn.value.trim() || '未命名色卡',
+      hex: hexIn.value.trim() || '#FF2A3C',
+      note: noteIn.value.trim()
+    };
+    if (existingColor) {
+      const idx = colors.findIndex(x => x.id === existingColor.id);
+      if (idx >= 0) colors[idx] = item; else colors.push(item);
+    } else {
+      colors.push(item);
+    }
+    try {
+      const r = await api('brand-kit/manifest', 'PUT', { colors });
+      state.brand.manifest = r.manifest;
+      $('generic-backdrop').hidden = true;
+      renderBrandKit();
+      toast('品牌色卡已同步保存', '写入 brand-kit.json，团队共享盘可自动同步', 'success');
+    } catch (e) {
+      toast('保存色卡失败', e.message, 'error');
+    }
+  };
+  const cancelBtn = el('button', 'ghost small', '取消');
+  cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  const foot = [cancelBtn, saveBtn];
+  if (existingColor) {
+    const delBtn = el('button', 'ghost small danger-text', '删除色卡');
+    delBtn.onclick = async () => {
+      const colors = (state.brand?.manifest?.colors || []).filter(x => x.id !== existingColor.id);
+      const r = await api('brand-kit/manifest', 'PUT', { colors });
+      state.brand.manifest = r.manifest;
+      $('generic-backdrop').hidden = true;
+      renderBrandKit();
+      toast('已删除色卡', existingColor.name, 'info');
+    };
+    foot.unshift(delBtn);
+  }
+  openGenericModal(existingColor ? '编辑品牌色卡' : '添加品牌色卡', box, foot);
+}
+
+function openBrandNotesModal() {
+  const mf = state.brand?.manifest || {};
+  const box = el('div', 'settings-box');
+  const brandIn = el('input', 'text-input');
+  brandIn.type = 'text';
+  brandIn.value = mf.brandName || '';
+  const fontTa = el('textarea', 'proj-textarea');
+  fontTa.value = mf.fontGuidelines || '';
+  const usageTa = el('textarea', 'proj-textarea');
+  usageTa.value = mf.usageNotes || '';
+
+  const r1 = el('div', 'field-row'); r1.append(el('label', '', '规范库名称'), brandIn);
+  box.append(r1, el('div', 'muted small', '规范字体与安装提示'), fontTa, el('div', 'muted small', '团队使用与 NAS 同步备注'), usageTa);
+
+  const saveBtn = el('button', 'primary small', '保存规范说明');
+  saveBtn.onclick = async () => {
+    try {
+      const r = await api('brand-kit/manifest', 'PUT', {
+        brandName: brandIn.value.trim(),
+        fontGuidelines: fontTa.value.trim(),
+        usageNotes: usageTa.value.trim()
+      });
+      state.brand.manifest = r.manifest;
+      $('generic-backdrop').hidden = true;
+      toast('规范说明已写入 brand-kit.json', '', 'success');
+    } catch (e) {
+      toast('保存失败', e.message, 'error');
+    }
+  };
+  const closeBtn = el('button', 'ghost small', '关闭');
+  closeBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal('品牌字体与规范说明', box, [closeBtn, saveBtn]);
+}
+
+function openBrandImportModal() {
+  if (!bridge || !state.brand?.configured) return;
+  const subfolders = state.brand.subfolders || ['01_片头片尾', '02_公司Logo', '03_安全框与角标', '04_调色LUT与模板', '05_规范字体'];
+  const box = el('div', 'settings-box');
+  const sel = el('select');
+  for (const sf of subfolders) sel.add(new Option(sf, sf));
+  const row = el('div', 'field-row');
+  row.append(el('label', '', '导入到子目录'), sel);
+  box.append(row, el('p', 'muted small', '所选文件将以只读复制方式放入对应子目录，不会移动或覆盖你的原文件。'));
+
+  const pickBtn = el('button', 'primary small', '选择文件并导入…');
+  pickBtn.onclick = async () => {
+    const picked = await bridge.chooseDialog({
+      title: `导入品牌规范资产到 ${sel.value}`,
+      properties: ['openFile', 'multiSelections']
+    });
+    if (!picked?.length) return;
+    try {
+      const r = await api('brand-kit/import', 'POST', { subfolder: sel.value, paths: picked });
+      state.brand = r.snapshot;
+      $('generic-backdrop').hidden = true;
+      renderBrandKit();
+      toast(`已导入 ${r.count} 个品牌资产`, `保存至 ${sel.value}`, 'success');
+    } catch (e) {
+      toast('导入失败', e.message, 'error');
+    }
+  };
+  const cancelBtn = el('button', 'ghost small', '取消');
+  cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal('导入资产到品牌规范库', box, [cancelBtn, pickBtn]);
+}
+
+function openBrandAssetNoteModal(asset) {
+  const box = el('div', 'settings-box');
+  const noteIn = el('input', 'text-input');
+  noteIn.type = 'text';
+  noteIn.placeholder = '例如：2026新版白字Logo，深色背景专用 / 24fps 带Alpha透明通道';
+  noteIn.value = asset.note || '';
+  box.append(el('div', 'path-line', asset.relativePath), noteIn);
+  const saveBtn = el('button', 'primary small', '保存备注');
+  saveBtn.onclick = async () => {
+    try {
+      const r = await api('brand-kit/manifest', 'PUT', { assetNotes: { [asset.relativePath]: noteIn.value.trim() } });
+      state.brand.manifest = r.manifest;
+      asset.note = noteIn.value.trim();
+      $('generic-backdrop').hidden = true;
+      renderBrandKit();
+      toast('资产备注已更新', '已写入 brand-kit.json', 'success');
+    } catch (e) {
+      toast('保存备注失败', e.message, 'error');
+    }
+  };
+  const cancelBtn = el('button', 'ghost small', '取消');
+  cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal(`编辑备注 · ${asset.fileName}`, box, [cancelBtn, saveBtn]);
+}
+
+function renderBrandKit() {
+  const b = state.brand;
+  const ready = Boolean(b && b.configured && b.exists);
+  $('brand-empty-state').hidden = ready;
+  $('brand-workspace').hidden = !ready;
+  $('brand-init-btn').hidden = !ready;
+  $('brand-open-dir-btn').hidden = !ready;
+  $('brand-import-btn').hidden = !ready;
+  if (!ready) {
+    if (b?.configured && !b.exists) {
+      toast('品牌规范目录暂时不可访问', `请确认本地目录或 NAS 共享盘已挂载：${b.root}`, 'warning', 5500);
+    }
+    return;
+  }
+
+  $('brand-dir-path').textContent = `${b.manifest?.brandName || '品牌规范库'} · ${b.root}（后续迁至团队 NAS 只需点右上角切换目录）`;
+
+  // Color swatches
+  const colorsEl = $('brand-colors-list');
+  colorsEl.replaceChildren();
+  for (const c of b.manifest?.colors || []) {
+    const card = el('div', 'swatch-card');
+    card.title = `${c.name} (${c.hex}) · 点击复制 HEX`;
+    card.onclick = async () => {
+      if (await copyTextReliable(c.hex)) toast(`已复制色值 ${c.hex}`, c.name + (c.note ? ` · ${c.note}` : ''), 'success');
+    };
+    const meta = el('div', 'swatch-meta');
+    meta.append(el('div', 'swatch-name', c.name), el('div', 'swatch-hex', c.hex));
+    const acts = el('div', 'swatch-actions');
+    const rgbBtn = el('button', 'link-btn', 'RGB');
+    rgbBtn.title = `复制 ${c.rgb}`;
+    rgbBtn.onclick = async e => {
+      e.stopPropagation();
+      if (await copyTextReliable(c.rgb || c.hex)) toast(`已复制 ${c.rgb}`, c.name, 'success');
+    };
+    const editBtn = el('button', 'link-btn', '✎');
+    editBtn.title = '编辑或删除色卡';
+    editBtn.onclick = e => {
+      e.stopPropagation();
+      openBrandColorModal(c);
+    };
+    acts.append(rgbBtn, editBtn);
+    card.append(makeColorCanvas(c.hex), meta, acts);
+    colorsEl.append(card);
+  }
+
+  // Category pill counts
+  const counts = b.counts || {};
+  for (const pill of document.querySelectorAll('#brand-cat-pills button')) {
+    const cat = pill.dataset.cat;
+    const baseLabels = { all: '全部资产', video: '片头片尾', logo: '公司 Logo', overlay: '安全框 · LUT · 模板', font: '规范字体' };
+    pill.textContent = `${baseLabels[cat] || cat} (${counts[cat] ?? 0})`;
+    pill.classList.toggle('selected', state.brandCat === cat);
+  }
+
+  const q = (state.brandSearch || '').trim().toLowerCase();
+  const filtered = (b.assets || []).filter(a => {
+    if (state.brandCat === 'overlay') {
+      if (!['overlay', 'template'].includes(a.category)) return false;
+    } else if (state.brandCat !== 'all' && a.category !== state.brandCat) {
+      return false;
+    }
+    if (state.brandAspect !== 'all' && a.aspect !== state.brandAspect) return false;
+    if (q) {
+      const hay = [a.fileName, a.relativeFolder, a.ext, a.aspect, a.note, a.codec].join(' ').toLowerCase();
+      return q.split(/\s+/).every(tok => hay.includes(tok));
+    }
+    return true;
+  });
+
+  const grid = $('brand-asset-grid');
+  grid.replaceChildren();
+  if (!filtered.length) {
+    grid.append(el('div', 'empty-box', (b.assets || []).length
+      ? '当前筛选条件下没有匹配的品牌资产，尝试切换分类或清空搜索词。'
+      : '规范目录已就绪！点击右上角「+ 导入资产」或直接把片尾视频、Logo、安全框、LUT、字体放进对应子目录后点刷新即可。'));
+    return;
+  }
+
+  for (const a of filtered) {
+    const card = el('div', 'brand-card');
+    if (bridge) {
+      card.draggable = true;
+      card.ondragstart = e => {
+        e.preventDefault();
+        bridge.startDrag(a.path);
+      };
+    }
+
+    const preview = el('div', `brand-preview bg-${state.brandPreviewBg}`);
+    const assetUrl = `/media/brand?path=${encodeURIComponent(a.path)}&t=${encodeURIComponent(token)}`;
+    if (a.previewKind === 'image') {
+      const img = document.createElement('img');
+      img.src = assetUrl;
+      img.alt = a.fileName;
+      img.loading = 'lazy';
+      preview.append(img);
+    } else if (a.previewKind === 'video') {
+      const vid = document.createElement('video');
+      vid.src = assetUrl;
+      vid.controls = true;
+      vid.preload = 'metadata';
+      vid.playsInline = true;
+      preview.append(vid);
+    } else {
+      const glyph = el('div', 'brand-preview-glyph');
+      glyph.append(
+        el('div', 'brand-preview-ext', a.ext),
+        el('div', '', a.category === 'font' ? '规范字体文件' : (a.category === 'video' ? '专业视频格式（支持直拖进时间线）' : '设计/模板资产'))
+      );
+      preview.append(glyph);
+    }
+
+    const body = el('div', 'brand-card-body');
+    const title = el('div', 'brand-card-title', a.fileName);
+    title.title = a.relativePath;
+    body.append(title);
+
+    const tags = el('div', 'tag-wrap');
+    if (a.aspect) tags.append(el('span', 'tag-pill red', a.aspect));
+    if (a.width && a.height) tags.append(el('span', 'tag-pill gray', `${a.width}×${a.height}`));
+    if (a.fps) tags.append(el('span', 'tag-pill yellow', `${a.fps}fps`));
+    if (a.hasAlpha) tags.append(el('span', 'tag-pill', '透明通道'));
+    if (a.duration) tags.append(el('span', 'tag-pill gray', fmtDuration(a.duration)));
+    tags.append(el('span', 'tag-pill gray', `${a.ext} · ${fmtBytes(a.sizeBytes)}`));
+    body.append(tags);
+
+    if (a.relativeFolder) body.append(el('div', 'path-line', `目录：${a.relativeFolder}`));
+    if (a.note) body.append(el('div', 'brand-card-note', a.note));
+
+    const acts = el('div', 'brand-card-actions');
+    if (bridge) {
+      const cpBtn = el('button', 'primary small', '复制文件');
+      cpBtn.onclick = async () => {
+        const res = await bridge.copyFilePaths([a.path]);
+        if (res === true || res?.ok) toast('已复制品牌资产', '可直接 Ctrl+V / ⌘V 粘贴进 PR / FCP / 剪映', 'success');
+        else toast('复制失败', res?.detail || '', 'error');
+      };
+      const revBtn = el('button', 'ghost small', '定位');
+      revBtn.onclick = async () => {
+        const res = await bridge.revealInFolder(a.path);
+        if (res && res !== true && !res.ok) toast('定位失败', res.detail || '', 'warning');
+      };
+      acts.append(cpBtn, revBtn);
+    }
+    const noteBtn = el('button', 'ghost small', a.note ? '改备注' : '+ 备注');
+    noteBtn.onclick = () => openBrandAssetNoteModal(a);
+    acts.append(noteBtn);
+
+    body.append(acts);
+    card.append(preview, body);
+    grid.append(card);
+  }
+}
+
+$('brand-bind-btn').onclick = () => bindBrandKitDir(false);
+$('brand-empty-init-btn').onclick = () => bindBrandKitDir(true);
+$('brand-empty-bind-btn').onclick = () => bindBrandKitDir(false);
+$('brand-init-btn').onclick = async () => {
+  try {
+    const r = await api('brand-kit/init', 'POST', {});
+    state.brand = r.snapshot;
+    renderBrandKit();
+    toast('标准子目录已检查/补齐', r.createdFolders.length ? `新建：${r.createdFolders.join('、')}` : '全部 5 个标准目录均已存在', 'success');
+  } catch (e) {
+    toast('初始化失败', e.message, 'error');
+  }
+};
+$('brand-open-dir-btn').onclick = () => { if (state.brand?.root) bridge?.revealInFolder(state.brand.root); };
+$('brand-import-btn').onclick = openBrandImportModal;
+$('brand-refresh-btn').onclick = loadBrandKit;
+$('brand-add-color-btn').onclick = () => openBrandColorModal(null);
+$('brand-notes-btn').onclick = openBrandNotesModal;
+for (const b of document.querySelectorAll('#brand-cat-pills button')) {
+  b.onclick = () => { state.brandCat = b.dataset.cat; renderBrandKit(); };
+}
+$('brand-aspect-select').onchange = e => { state.brandAspect = e.target.value; renderBrandKit(); };
+$('brand-search').oninput = e => { state.brandSearch = e.target.value; renderBrandKit(); };
+for (const b of document.querySelectorAll('#brand-bg-seg button')) {
+  b.onclick = () => {
+    state.brandPreviewBg = b.dataset.bg;
+    for (const x of document.querySelectorAll('#brand-bg-seg button')) x.classList.toggle('selected', x === b);
+    renderBrandKit();
+  };
+}
+
+// ---------- 6.6 PROJECT SCAFFOLDING (自定义标准工程目录) ----------
+
+function computeProjectFinalName() {
+  const raw = ($('proj-name-input').value || '').trim().replace(/[<>:"|?*\\/]/g, '_') || '新剪辑项目';
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  if (state.projectDatePrefix === 'compact') return `${y}${m}${day}_${raw}`;
+  if (state.projectDatePrefix === 'dashed') return `${y}-${m}-${day}_${raw}`;
+  return raw;
+}
+
+function renderProjectPreviewTree() {
+  const finalName = computeProjectFinalName();
+  $('proj-final-preview').textContent = `将创建：${finalName}`;
+
+  const lines = ($('proj-folders-textarea').value || '')
+    .split('\n')
+    .map(s => s.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, ''))
+    .filter(s => s && !s.startsWith('#'));
+
+  const rootNode = new Map();
+  for (const line of lines) {
+    let cur = rootNode;
+    for (const part of line.split('/').filter(Boolean)) {
+      if (!cur.has(part)) cur.set(part, new Map());
+      cur = cur.get(part);
+    }
+  }
+
+  const out = $('proj-tree-preview');
+  out.replaceChildren();
+  out.append(el('div', 'tree-preview-root', `📁 ${finalName}/`));
+  const walk = (map, prefix) => {
+    const entries = Array.from(map.entries());
+    entries.forEach(([name, children], idx) => {
+      const last = idx === entries.length - 1;
+      const connector = last ? '└── ' : '├── ';
+      out.append(el('div', 'tree-preview-node', `${prefix}${connector}📁 ${name}`));
+      if (children.size) walk(children, prefix + (last ? '    ' : '│   '));
+    });
+  };
+  walk(rootNode, '');
+  if (!lines.length) out.append(el('div', 'muted small', '请在左侧输入至少一行目录路径'));
+}
+
+function selectProjectPreset(presetId) {
+  const p = state.projectPresets.find(x => x.id === presetId) || state.projectPresets[0];
+  if (!p) return;
+  state.activePresetId = p.id;
+  $('proj-preset-select').value = p.id;
+  $('proj-preset-name').value = p.name || '';
+  $('proj-preset-desc').value = p.description || '';
+  $('proj-folders-textarea').value = (p.folders || []).join('\n');
+  renderProjectPreviewTree();
+}
+
+function renderProjectPresetSelector() {
+  const sel = $('proj-preset-select');
+  sel.replaceChildren();
+  for (const p of state.projectPresets) {
+    sel.add(new Option(p.name, p.id));
+  }
+  selectProjectPreset(state.activePresetId);
+}
+
+async function loadProjectPresets() {
+  try {
+    const res = await api('projects/presets');
+    state.projectPresets = res.presets || [];
+    state.activePresetId = res.lastPresetId || state.projectPresets[0]?.id || '';
+    state.projectDatePrefix = res.datePrefix || 'compact';
+    for (const b of document.querySelectorAll('#proj-date-seg button')) {
+      b.classList.toggle('selected', b.dataset.prefix === state.projectDatePrefix);
+    }
+    if (!$('proj-parent-input').value && res.lastParentDir) $('proj-parent-input').value = res.lastParentDir;
+    if (!$('proj-starter-source').value && res.starterSource) $('proj-starter-source').value = res.starterSource;
+    if (!$('proj-starter-target').value && res.starterTarget) $('proj-starter-target').value = res.starterTarget;
+    renderProjectPresetSelector();
+  } catch (e) {
+    toast('加载建项方案失败', e.message, 'error');
+  }
+}
+
+$('proj-preset-select').onchange = e => selectProjectPreset(e.target.value);
+$('proj-name-input').oninput = renderProjectPreviewTree;
+$('proj-folders-textarea').oninput = renderProjectPreviewTree;
+for (const b of document.querySelectorAll('#proj-date-seg button')) {
+  b.onclick = () => {
+    state.projectDatePrefix = b.dataset.prefix;
+    for (const x of document.querySelectorAll('#proj-date-seg button')) x.classList.toggle('selected', x === b);
+    renderProjectPreviewTree();
+  };
+}
+$('proj-choose-parent').onclick = async () => {
+  if (!bridge) return;
+  const picked = await bridge.chooseDialog({ title: '选择新工程存放的磁盘位置', properties: ['openDirectory', 'createDirectory'] });
+  if (picked?.[0]) $('proj-parent-input').value = picked[0];
+};
+$('proj-pick-starter-file').onclick = async () => {
+  if (!bridge) return;
+  const picked = await bridge.chooseDialog({ title: '选择空白模板工程文件（如 .prproj）', properties: ['openFile'] });
+  if (picked?.[0]) $('proj-starter-source').value = picked[0];
+};
+$('proj-pick-starter-dir').onclick = async () => {
+  if (!bridge) return;
+  const picked = await bridge.chooseDialog({ title: '选择随项目复制的模板文件夹', properties: ['openDirectory'] });
+  if (picked?.[0]) $('proj-starter-source').value = picked[0];
+};
+$('proj-clear-starter').onclick = () => { $('proj-starter-source').value = ''; };
+
+$('proj-new-preset').onclick = () => {
+  const id = 'custom-' + Date.now();
+  const currentLines = ($('proj-folders-textarea').value || '').split('\n').map(s => s.trim()).filter(Boolean);
+  state.projectPresets.push({
+    id,
+    name: `我的自定义方案 ${state.projectPresets.length + 1}`,
+    description: '按个人剪辑习惯定制',
+    folders: currentLines.length ? currentLines : ['01_素材', '02_音频', '03_工程', '04_输出']
+  });
+  state.activePresetId = id;
+  renderProjectPresetSelector();
+  toast('已新建空白方案', '编辑右侧目录后点击「保存修改」即可永久保留', 'info');
+};
+
+$('proj-save-preset').onclick = async () => {
+  const idx = state.projectPresets.findIndex(x => x.id === state.activePresetId);
+  if (idx < 0) return;
+  state.projectPresets[idx] = {
+    id: state.activePresetId,
+    name: $('proj-preset-name').value.trim() || '自定义方案',
+    description: $('proj-preset-desc').value.trim(),
+    folders: ($('proj-folders-textarea').value || '').split('\n').map(s => s.trim()).filter(Boolean)
+  };
+  try {
+    const r = await api('projects/presets', 'PUT', { presets: state.projectPresets });
+    state.projectPresets = r.presets;
+    renderProjectPresetSelector();
+    toast('目录树方案已保存', '下次建项可直接选用', 'success');
+  } catch (e) {
+    toast('保存方案失败', e.message, 'error');
+  }
+};
+
+$('proj-del-preset').onclick = async () => {
+  if (state.projectPresets.length <= 1) {
+    toast('至少需要保留 1 套建项方案', '', 'warning');
+    return;
+  }
+  state.projectPresets = state.projectPresets.filter(x => x.id !== state.activePresetId);
+  state.activePresetId = state.projectPresets[0].id;
+  try {
+    const r = await api('projects/presets', 'PUT', { presets: state.projectPresets });
+    state.projectPresets = r.presets;
+    renderProjectPresetSelector();
+    toast('已删除该建项方案', '', 'info');
+  } catch (e) {
+    toast('删除失败', e.message, 'error');
+  }
+};
+
+$('proj-export-btn').onclick = async () => {
+  const jsonText = JSON.stringify(state.projectPresets, null, 2);
+  if (await copyTextReliable(jsonText)) {
+    toast('已复制全部建项方案 JSON', '发给团队成员点「导入方案 JSON」即可同步目录规范', 'success');
+  }
+};
+
+$('proj-import-btn').onclick = () => {
+  const ta = el('textarea', 'proj-textarea');
+  ta.placeholder = '粘贴团队分享的方案 JSON 数组…';
+  const importBtn = el('button', 'primary small', '导入并保存');
+  importBtn.onclick = async () => {
+    try {
+      const parsed = JSON.parse(ta.value);
+      if (!Array.isArray(parsed) || !parsed.length) throw new Error('JSON 必须是包含至少一个方案的数组');
+      const r = await api('projects/presets', 'PUT', { presets: parsed });
+      state.projectPresets = r.presets;
+      state.activePresetId = state.projectPresets[0].id;
+      renderProjectPresetSelector();
+      $('generic-backdrop').hidden = true;
+      toast(`已导入 ${state.projectPresets.length} 套团队方案`, '', 'success');
+    } catch (e) {
+      toast('导入方案失败', e.message, 'error');
+    }
+  };
+  const cancelBtn = el('button', 'ghost small', '取消');
+  cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal('导入团队工程目录方案', ta, [cancelBtn, importBtn]);
+};
+
+$('proj-create-btn').onclick = async () => {
+  const projectName = $('proj-name-input').value.trim();
+  const parentDir = $('proj-parent-input').value.trim();
+  if (!projectName) { toast('请输入项目名称', '', 'warning'); $('proj-name-input').focus(); return; }
+  if (!parentDir) { toast('请先选择项目存放位置', '', 'warning'); return; }
+  const btn = $('proj-create-btn');
+  btn.disabled = true;
+  try {
+    const r = await api('projects/create', 'POST', {
+      parent_dir: parentDir,
+      project_name: projectName,
+      folders: $('proj-folders-textarea').value,
+      date_prefix: state.projectDatePrefix,
+      preset_id: state.activePresetId,
+      starter_source: $('proj-starter-source').value.trim(),
+      starter_target: $('proj-starter-target').value.trim()
+    });
+    state.lastCreatedProjectRoot = r.projectRoot;
+    $('proj-open-created').hidden = false;
+    $('proj-last-result').textContent = `已创建 ${r.projectName}（${r.folderCount} 个子目录${r.copiedItems.length ? ` · 复制 ${r.copiedItems.length} 个模板文件` : ''}）`;
+    toast('标准工程目录已生成', r.projectRoot, 'success', 5500);
+  } catch (e) {
+    toast('生成工程目录失败', e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
+};
+$('proj-open-created').onclick = () => {
+  if (state.lastCreatedProjectRoot) bridge?.revealInFolder(state.lastCreatedProjectRoot);
+};
+
+// ---------- FFmpeg Extract Audio Modal & Task Polling ----------
+
+function openExtractAudioModal(sourcePath, jobId, title) {
+  const box = el('div', 'settings-box');
+  box.append(el('p', 'muted small', `源文件：${title || sourcePath.split(/[\\/]/).pop()}。提取的音频将保存在视频同目录，可直接试听、复制或一键送入正版 Eagle。`));
+  const trigger = async fmt => {
+    $('generic-backdrop').hidden = true;
+    try {
+      const r = await api('media-tools/extract-audio', 'POST', { source_path: sourcePath, fmt, job_id: jobId });
+      if (r.task?.reused) toast(`已复用提取音频 (${fmt.toUpperCase()})`, r.task.outputPath.split(/[\\/]/).pop(), 'success');
+      else toast(`开始提取 ${fmt.toUpperCase()} 音频`, '正在后台抽取高音质音轨…', 'info');
+      await pollMediaToolTasks();
+      renderMediaViews();
+    } catch (e) {
+      toast('音频提取失败', e.message, 'error');
+    }
+  };
+  const mp3Btn = el('button', 'primary small', '♫ 提取 MP3 (320kbps · 适合进 Eagle)');
+  mp3Btn.onclick = () => trigger('mp3');
+  const wavBtn = el('button', 'ghost small', '♫ 提取 WAV (48kHz 24-bit · 适合进 PR/FCP)');
+  wavBtn.onclick = () => trigger('wav');
+  const cancelBtn = el('button', 'ghost small', '取消');
+  cancelBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal('提取视频纯音频', box, [cancelBtn, wavBtn, mp3Btn]);
+}
+
+async function pollMediaToolTasks() {
+  try {
+    const res = await api('media-tools/tasks');
+    state.mediaToolTasks = res.tasks || [];
+    state.derivedByJob = res.derivedByJob || {};
+    for (const t of state.mediaToolTasks) {
+      if (t.status === 'completed' && !t.reused && !state.notifiedToolTasks.has(t.id)) {
+        state.notifiedToolTasks.add(t.id);
+        toast(`${t.label} 已完成`, t.outputPath.split(/[\\/]/).pop(), 'success');
+      } else if (t.status === 'failed' && !state.notifiedToolTasks.has(t.id)) {
+        state.notifiedToolTasks.add(t.id);
+        toast(`${t.label} 失败`, t.error || '', 'error');
+      }
+    }
+  } catch {}
+}
+
+// ---------- GitHub Auto-Update Checker (macOS + Windows) ----------
+
+function openUpdateModal() {
+  const info = state.updateInfo;
+  if (!info) return;
+  const box = el('div', 'settings-box');
+  box.append(
+    el('div', 'muted small', `当前版本：v${info.currentVersion}  →  最新版本：v${info.latestVersion}`),
+    el('div', 'muted small', info.assetName ? `推荐下载文件：${info.assetName}` : '点击下方按钮直达 GitHub Releases 下载对应系统安装包')
+  );
+  if (info.notes) {
+    box.append(el('div', 'update-notes-box selectable', info.notes));
+  }
+  const dlBtn = el('button', 'primary small', state.platform === 'windows' ? '下载 Windows 新版安装包' : '下载 macOS 新版安装包');
+  dlBtn.onclick = () => { bridge?.openExternal(info.downloadUrl || info.releaseUrl); };
+  const pageBtn = el('button', 'ghost small', '打开发布页');
+  pageBtn.onclick = () => { bridge?.openExternal(info.releaseUrl); };
+  const closeBtn = el('button', 'ghost small', '稍后再说');
+  closeBtn.onclick = () => { $('generic-backdrop').hidden = true; };
+  openGenericModal(`发现剪辑武器库新版 v${info.latestVersion}`, box, [closeBtn, pageBtn, dlBtn]);
+}
+
+function renderUpdateUI() {
+  const info = state.updateInfo;
+  if (!info) return;
+  const pill = $('side-update-pill');
+  const badge = $('set-update-badge');
+  const desc = $('set-update-desc');
+  const dlBtn = $('set-download-update-btn');
+
+  if (info.hasUpdate) {
+    pill.hidden = false;
+    $('side-update-text').textContent = `发现新版 v${info.latestVersion} · 点击更新`;
+    badge.className = 'tag-pill yellow';
+    badge.textContent = `可升级 v${info.latestVersion}`;
+    desc.textContent = `当前 v${info.currentVersion}，GitHub 已发布 ${info.releaseName || ('v' + info.latestVersion)}（${info.assetName || '支持 Win/Mac'}）。`;
+    dlBtn.hidden = false;
+  } else if (info.checked) {
+    pill.hidden = true;
+    badge.className = 'tag-pill';
+    badge.textContent = `已是最新 v${info.currentVersion}`;
+    desc.textContent = `当前已安装最新版本 v${info.currentVersion}（与 GitHub Releases 同步）。`;
+    dlBtn.hidden = true;
+  } else {
+    pill.hidden = true;
+    badge.className = 'tag-pill gray';
+    badge.textContent = `v${info.currentVersion} · 离线`;
+    desc.textContent = info.error || '暂时无法连接 GitHub，不影响本地任何功能使用。';
+    dlBtn.hidden = true;
+  }
+}
+
+async function checkForUpdates(force = false) {
+  try {
+    state.updateInfo = await api(`cutvault/check-update?force=${force ? 'true' : 'false'}`);
+    renderUpdateUI();
+    if (force) {
+      if (state.updateInfo.hasUpdate) openUpdateModal();
+      else if (state.updateInfo.checked) toast('已是最新版本', `当前版本 v${state.updateInfo.currentVersion}`, 'success');
+      else toast('检查更新失败', state.updateInfo.error || '网络不可达', 'warning');
+    }
+  } catch {}
+}
+
+$('side-update-pill').onclick = openUpdateModal;
+$('set-check-update-btn').onclick = () => checkForUpdates(true);
+$('set-download-update-btn').onclick = openUpdateModal;
+
 // ---------- Polling & Bootstrap ----------
 
 async function pollMediaState() {
   try {
     state.mlSnapshot = await api('state');
+    await pollMediaToolTasks();
     $('side-engine-dot').className = 'dot lime';
     $('side-engine-text').textContent = '本地引擎在线';
 
@@ -1920,6 +2783,7 @@ async function bootstrap() {
     }
     await pollMediaState();
     setInterval(pollMediaState, 1600);
+    setTimeout(() => checkForUpdates(false), 1800);
   } catch (e) {
     toast('初始化失败', e.message, 'error', 6000);
   }

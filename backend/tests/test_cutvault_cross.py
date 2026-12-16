@@ -28,7 +28,8 @@ def _write_wav(path: Path, seconds: float = 0.2, rate: int = 16000) -> None:
         wf.writeframes(struct.pack("<h", 8000) * nframes)
 
 
-def test_cache_scanner_and_whitelist_safety(tmp_path: Path):
+def test_cache_scanner_and_whitelist_safety(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("cutvault.cache_cleaner.detect_running_editors", lambda: {"fcp": False, "premiere": False, "jianying": False})
     # 1. Synthetic Final Cut Pro library
     fcp = tmp_path / "Demo.fcpbundle"
     ev = fcp / "Event1"
@@ -180,7 +181,7 @@ def test_unified_fastapi_endpoints_and_auth(tmp_path: Path):
         boot = client.get("/api/cutvault/bootstrap", headers=headers)
         assert boot.status_code == 200
         data = boot.json()
-        assert data["version"] == "2.0.4"
+        assert data["version"] == "2.1.0"
         assert data["prefs"]["onboardingWelcomeSeen"] is False
         assert data["prefs"]["onboardingSeenTabs"] == []
 
@@ -266,3 +267,151 @@ def test_store_auto_repairs_corrupted_gbk_files(tmp_path: Path):
     assert repaired["files"] == [str(real_file)]
     assert "\ufffd" not in repaired["metadata"]["title"]
     assert "鄧紫棋" in repaired["metadata"]["title"]
+
+
+def _write_minimal_png(path: Path, width: int = 1920, height: int = 1080) -> None:
+    """Write a valid PNG header (signature + IHDR) for fast image dimension probing."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    ihdr_data = struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0)
+    ihdr_chunk = struct.pack(">I", 13) + b"IHDR" + ihdr_data + b"\x00\x00\x00\x00"
+    path.write_bytes(b"\x89PNG\r\n\x1a\n" + ihdr_chunk)
+
+
+def test_brand_kit_init_scan_manifest_import_and_security(tmp_path: Path):
+    kit_dir = tmp_path / "Team_Brand_Kit"
+    sample_logo = tmp_path / "Lexar_White_Logo.png"
+    _write_minimal_png(sample_logo, 1200, 400)
+
+    token = "brand-test-token"
+    app = create_cutvault_app(token=token, medialink_dir=tmp_path / "ml", cutdesk_dir=tmp_path / "cd")
+    headers = {"Authorization": f"Bearer {token}"}
+    with TestClient(app) as client:
+        # Bind & auto-init standard 5 subfolders + portable brand-kit.json
+        res = client.post("/api/brand-kit/bind", headers=headers, json={"root": str(kit_dir), "init_structure": True})
+        assert res.status_code == 200
+        snap = res.json()
+        assert snap["configured"] is True
+        assert snap["exists"] is True
+        assert (kit_dir / "01_片头片尾").is_dir()
+        assert (kit_dir / "02_公司Logo").is_dir()
+        assert (kit_dir / "brand-kit.json").is_file()
+
+        # Import logo non-destructively
+        imp = client.post("/api/brand-kit/import", headers=headers, json={"subfolder": "02_公司Logo", "paths": [str(sample_logo)]})
+        assert imp.status_code == 200
+        assert imp.json()["count"] == 1
+        assets = imp.json()["snapshot"]["assets"]
+        assert len(assets) == 1
+        assert assets[0]["category"] == "logo"
+        assert assets[0]["width"] == 1200
+        assert assets[0]["height"] == 400
+        assert assets[0]["hasAlpha"] is True
+
+        # Save custom brand color & asset note
+        mf = client.put(
+            "/api/brand-kit/manifest",
+            headers=headers,
+            json={
+                "brandName": "Lexar 剪辑规范",
+                "colors": [{"id": "c1", "name": "雷克沙红", "hex": "#e60012", "note": "主色"}],
+                "assetNotes": {assets[0]["relativePath"]: "深色背景专用反白版"},
+            },
+        )
+        assert mf.status_code == 200
+        assert mf.json()["manifest"]["colors"][0]["hex"] == "#E60012"
+        assert mf.json()["manifest"]["colors"][0]["rgb"] == "rgb(230, 0, 18)"
+
+        # Security: /media/brand serves file inside root, rejects outside path
+        ok_resp = client.get("/media/brand", params={"path": assets[0]["path"], "t": token})
+        assert ok_resp.status_code == 200
+        bad_resp = client.get("/media/brand", params={"path": str(sample_logo), "t": token})
+        assert bad_resp.status_code == 403
+
+
+def test_project_scaffold_custom_tree_and_starter_copy(tmp_path: Path):
+    from cutvault.project_scaffold import create_project_scaffold, normalize_folder_lines
+
+    # Path traversal rejected
+    with pytest.raises(ValueError):
+        normalize_folder_lines(["../escape"])
+
+    starter = tmp_path / "BaseTemplate.prproj"
+    starter.write_text("<premiere/>", encoding="utf-8")
+    out_parent = tmp_path / "Projects"
+    out_parent.mkdir()
+
+    res = create_project_scaffold(
+        parent_dir=str(out_parent),
+        project_name="新品发布_主TVC",
+        folder_lines="01_原片/A机\n02_音频/BGM\n04_工程/PR\n05_输出",
+        date_prefix="compact",
+        starter_source=str(starter),
+        starter_target_subfolder="04_工程/PR",
+    )
+    proj_root = Path(res["projectRoot"])
+    assert proj_root.is_dir()
+    assert (proj_root / "01_原片" / "A机").is_dir()
+    assert (proj_root / "02_音频" / "BGM").is_dir()
+    assert (proj_root / "04_工程" / "PR" / "BaseTemplate.prproj").is_file()
+    assert res["folderCount"] == 4
+
+
+def test_media_tools_ffmpeg_transcode_and_extract_audio(tmp_path: Path):
+    import subprocess
+    import time
+    from cutvault.media_tools import MediaToolService, scan_derived_files
+    from medialink.worker import ffmpeg_path
+
+    # Generate a tiny 0.4s real test video with audio using bundled FFmpeg
+    src_mkv = tmp_path / "sample_clip.mkv"
+    ff = ffmpeg_path()
+    subprocess.run(
+        [
+            ff, "-y", "-hide_banner", "-loglevel", "error",
+            "-f", "lavfi", "-i", "color=c=red:s=320x180:d=0.4:r=24",
+            "-f", "lavfi", "-i", "sine=frequency=440:duration=0.4",
+            "-c:v", "libx264", "-c:a", "aac", "-shortest", str(src_mkv),
+        ],
+        check=True,
+    )
+    assert src_mkv.is_file()
+
+    svc = MediaToolService()
+    t_mp4 = svc.submit_transcode_mp4(str(src_mkv), job_id="j1")
+    t_mp3 = svc.submit_extract_audio(str(src_mkv), fmt="mp3", job_id="j1")
+    t_wav = svc.submit_extract_audio(str(src_mkv), fmt="wav", job_id="j1")
+
+    deadline = time.time() + 20
+    while time.time() < deadline:
+        tasks = {t["id"]: t for t in svc.list_tasks()}
+        if all(tasks[tid]["status"] in ("completed", "failed") for tid in (t_mp4["id"], t_mp3["id"], t_wav["id"])):
+            break
+        time.sleep(0.15)
+
+    tasks = {t["id"]: t for t in svc.list_tasks()}
+    for tid in (t_mp4["id"], t_mp3["id"], t_wav["id"]):
+        assert tasks[tid]["status"] == "completed", tasks[tid].get("error")
+        assert Path(tasks[tid]["outputPath"]).is_file()
+        assert Path(tasks[tid]["outputPath"]).stat().st_size > 1000
+
+    derived = scan_derived_files(str(src_mkv))
+    kinds = {d["kind"] for d in derived}
+    assert kinds == {"mp4_h264", "audio_mp3", "audio_wav"}
+
+
+def test_update_checker_semver_and_platform_assets():
+    from cutvault.update_checker import is_newer_version, select_platform_asset
+
+    assert is_newer_version("2.1.0", "2.0.4") is True
+    assert is_newer_version("2.10.0", "2.2.0") is True
+    assert is_newer_version("2.1.0", "2.1.0") is False
+    assert is_newer_version("2.0.4", "2.1.0") is False
+
+    assets = [
+        {"name": "CutVault-2.2.0-arm64.dmg", "browser_download_url": "https://example.com/mac.dmg"},
+        {"name": "CutVault-Setup-2.2.0.exe", "browser_download_url": "https://example.com/win.exe"},
+    ]
+    win_url, win_name = select_platform_asset(assets, "windows")
+    mac_url, mac_name = select_platform_asset(assets, "macos")
+    assert win_url == "https://example.com/win.exe" and win_name == "CutVault-Setup-2.2.0.exe"
+    assert mac_url == "https://example.com/mac.dmg" and mac_name == "CutVault-2.2.0-arm64.dmg"
